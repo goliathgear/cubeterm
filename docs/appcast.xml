@@ -1,0 +1,20 @@
+<?xml version="1.0" standalone="yes"?><!-- sparkle-sign-warning:
+IMPORTANT: This file was signed by Sparkle. Any modifications to this file requires re-signing this file with generate_appcast or sign_update! The signed signature will be embedded at the end of this file.
+--><rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0">
+    <channel>
+        <title>CubeTerm</title>
+        <sparkle:bundleIdentifier>local.cubeterm.app</sparkle:bundleIdentifier>
+        <item>
+            <title>0.4.1</title>
+            <pubDate>Fri, 18 Dec 2026 13:31:36 -0800</pubDate>
+            <sparkle:version>6</sparkle:version>
+            <sparkle:shortVersionString>0.4.1</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+            <enclosure url="https://github.com/goliathgear/cubeterm/releases/download/v0.4.1/CubeTerm-0.4.1-macOS-Apple-Silicon.dmg" length="9638550" type="application/octet-stream" sparkle:edSignature="PoemcP86QNapphTyoqU/KlfLoo7HZ5nA+CPhaeSYWNhithimSMwKAp2LGDq5Xo/klt+rWXo1AtTb1sLNkwzaAQ=="></enclosure>
+        </item>
+    </channel>
+</rss><!-- sparkle-signatures:
+edSignature: lP5A5SdKhsWGHXVOSsJQU/UsDk0J+uWKHRgoYL21QGOVZBghhDr7Sxrpe30fTtJ4W9AsMy6QjU+E2rJCijS4AA==
+length: 1223
+-->
