@@ -44,6 +44,19 @@ class ReleaseTests(unittest.TestCase):
         with self.assertRaisesRegex(p.ReleaseError, "Conflicting"):
             self.release.upload("abc", self.files)
 
+    @patch.object(p.time, "sleep")
+    @patch.object(p, "run")
+    def test_delayed_draft_and_asset_visibility_only_retries_reads(self, run, sleep):
+        draft = {"draft": True, "target_commitish": "abc", "assets": []}
+        uploaded = {**draft, "assets": [{"name": name} for name in self.files]}
+        self.existing.side_effect = [None, draft, draft, uploaded, {**draft, "target_commitish": "other"}]
+        self.assertEqual(self.release.wait_for_draft("abc"), draft)
+        self.assertEqual(self.release.wait_for_draft("abc", self.files), uploaded)
+        self.assertEqual(sleep.call_count, 2)
+        with self.assertRaisesRegex(p.ReleaseError, "Unexpected release target"):
+            self.release.wait_for_draft("abc")
+        run.assert_not_called()
+
     @patch.object(p, "remote_sha", return_value=None)
     @patch.object(p, "run")
     @patch.object(p.subprocess, "check_output", return_value=b"other data")
@@ -139,7 +152,7 @@ class ReleaseTests(unittest.TestCase):
         saved = self.release.preflight(head, True)
         self.release.publish(saved)
         self.assertEqual(head, p.check_checkout())
-        verify.assert_called_with(p.PAGES + "appcast.xml", b"signed feed", attempts=60)
+        verify.assert_called_with(p.PAGES + "appcast.xml", b"signed feed", attempts=150)
         (p.DIST / "appcast.xml").write_bytes(b"modified")
         with self.assertRaisesRegex(p.ReleaseError, "artifacts changed"):
             self.release.publish(saved)

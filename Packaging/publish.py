@@ -175,6 +175,19 @@ class Release:
             "gh", "api", "--paginate", "--slurp", f"repos/{PROJECT}/releases?per_page=100"]))
         return next((r for page in pages for r in page if r["tag_name"] == self.tag), None)
 
+    def wait_for_draft(self, commit, expected=()):
+        # The releases endpoint can lag a successful write. Retry reads only.
+        for delay in (0, 1, 2, 4, 8, 15):
+            if delay:
+                time.sleep(delay)
+            draft = self.existing()
+            if draft is None:
+                continue
+            require(draft["draft"] and draft["target_commitish"] == commit, "Unexpected release target.")
+            if set(expected).issubset(a["name"] for a in draft["assets"]):
+                return draft
+        raise ReleaseError("GitHub has not listed the expected draft and assets yet.")
+
     def preflight(self, head, resume):
         project = github("")
         require(project["full_name"].lower() == PROJECT and project["visibility"] == "public" and
@@ -264,7 +277,7 @@ class Release:
             if project:
                 GitLabBackup(backup, project).upload(self.version, files)
         print("Waiting for GitHub Pages to serve the signed feed…", flush=True)
-        verify_public(PAGES + "appcast.xml", files["appcast.xml"], attempts=60)
+        verify_public(PAGES + "appcast.xml", files["appcast.xml"], attempts=150)
 
     def upload(self, commit, files):
         require(remote_sha("refs/tags/" + self.tag) in (None, commit), "Conflicting GitHub tag.")
@@ -278,17 +291,15 @@ class Release:
                      f"DMG SHA-256 `{digest(files[self.dmg])}`")
             run(*cmd, "create", self.tag, "-R", PROJECT, "--draft", "--target", commit,
                 "--title", "CubeTerm " + self.version, "--notes", notes)
-            release = self.existing()
-        require(release is not None, "GitHub draft not found.")
+            release = self.wait_for_draft(commit)
         if release["draft"]:
             require(release["target_commitish"] == commit, "Draft targets another commit.")
             existing = {a["name"]: a for a in release["assets"]}
             for name, data in files.items():
                 if name not in existing:
                     run(*cmd, "upload", self.tag, str(DIST / name), "-R", PROJECT)
-            draft = self.existing()
-            require(draft and draft["draft"] and draft["target_commitish"] == commit and
-                    {a["name"] for a in draft["assets"]} == set(files), "Unexpected draft assets.")
+            draft = self.wait_for_draft(commit, files)
+            require({a["name"] for a in draft["assets"]} == set(files), "Unexpected draft assets.")
             for asset in draft["assets"]:
                 content = subprocess.check_output(["gh", "api", "-H", "Accept: application/octet-stream",
                     f"repos/{PROJECT}/releases/assets/{asset['id']}"])
