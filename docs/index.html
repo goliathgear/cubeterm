@@ -7,8 +7,8 @@
   <meta name="description" content="A free, open-source terminal for Apple silicon Macs. Drag a cube to switch between six shell sessions, each with its own history and startup command.">
   <title>CubeTerm — A rotating terminal for macOS</title>
   <link rel="icon" href="assets/icon.png">
-  <link rel="stylesheet" href="site.css">
-  <script defer src="cube.js"></script>
+  <link rel="stylesheet" href="site.css?v=2">
+  <script defer src="cube.js?v=2"></script>
 </head>
 <body>
 <header class="wrap">
@@ -75,8 +75,13 @@
   <section class="install wrap">
     <h2>Install CubeTerm</h2>
     <p>Open the signed, notarized disk image. Drag CubeTerm into Applications, eject the disk image, then launch the app. If you’re upgrading, finish your shell work and quit CubeTerm first.</p>
-    <p>Version 0.4.1 includes the update address. On older versions, paste this address into Settings under Software updates.</p>
-    <a class="feed" href="appcast.xml">https://goliathgear.github.io/cubeterm/appcast.xml</a>
+    <p>CubeTerm 0.4.1 and later include the update URL. To set it manually, copy it below and paste it into Settings → Software updates → Feed URL.</p>
+    <button type="button" id="copy-feed" hidden>
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="8" y="8" width="13" height="13" rx="3"/><path d="M15 5V4a2 2 0 0 0-2-2H5a3 3 0 0 0-3 3v8a2 2 0 0 0 2 2h1"/></svg>
+      Copy Update URL
+    </button>
+    <div id="copy-status" role="status"></div>
+    <code id="feed-url">https://goliathgear.github.io/cubeterm/<wbr>appcast.xml</code>
   </section>
 </main>
 <footer class="wrap"><a href="https://github.com/goliathgear">GoliathGear</a><a href="https://github.com/goliathgear/cubeterm/blob/main/LICENSE">GPLv3</a><a href="https://github.com/goliathgear/cubeterm/issues">Report an issue</a><a href="https://github.com/goliathgear/cubeterm/releases">All releases</a></footer>

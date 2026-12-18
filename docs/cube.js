@@ -127,3 +127,23 @@ async function latestRelease() {
   link.href = release + "tag/v" + version;
 }
 latestRelease().catch(() => {});
+
+const copyFeed = document.querySelector("#copy-feed");
+const feedURL = document.querySelector("#feed-url");
+const copyStatus = document.querySelector("#copy-status");
+let clearStatus;
+copyFeed.addEventListener("click", async () => {
+  clearTimeout(clearStatus);
+  try {
+    await navigator.clipboard.writeText(feedURL.textContent);
+    feedURL.hidden = true;
+    copyStatus.textContent = "Update URL copied.";
+    clearStatus = setTimeout(() => { copyStatus.textContent = ""; }, 3000);
+  } catch {
+    feedURL.hidden = false;
+    copyStatus.textContent = "Copy the address below manually.";
+    window.getSelection()?.selectAllChildren(feedURL);
+  }
+});
+feedURL.hidden = true;
+copyFeed.hidden = false;

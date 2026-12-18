@@ -14,7 +14,7 @@ nav{gap:clamp(20px,3vw,44px);font-size:.94rem;color:#c7d2ce}
 .git{gap:9px;color:#fff}
 .hero,.details,.keys{display:grid;align-items:center;gap:4%}
 .hero{position:relative;grid-template-columns:46% 50%;padding:clamp(46px,5vw,78px) 0 clamp(58px,6vw,90px)}
-.eyebrow,.hint,.version,small,.feed{font-family:var(--mono)}
+.eyebrow,.hint,.version,small{font-family:var(--mono)}
 .eyebrow{font-size:.83rem;color:var(--accent);text-transform:uppercase;letter-spacing:.11em;font-weight:600}
 .eyebrow span{margin-right:5px;font-size:1rem}
 h1,h2{letter-spacing:-.047em;font-weight:650;line-height:1.02;text-wrap:balance}
@@ -53,7 +53,7 @@ small{display:block;margin-top:19px;line-height:1.7}
 button{border:none;background:none;color:#bac8c3;padding:10px 14px;font:inherit;font-weight:500;font-size:.9rem;gap:8px;border-radius:10px;cursor:pointer}
 button:hover{color:white}
 button[aria-pressed=true]{background:#293230;color:white;box-shadow:inset 0 0 0 1px #ffffff1a}
-button:before{content:"";width:17px;height:17px;border-radius:5px;background:url(assets/obsidian.jpg) center/cover;box-shadow:inset 0 0 0 1px #ffffff20}
+.skins button:before{content:"";width:17px;height:17px;border-radius:5px;background:url(assets/obsidian.jpg) center/cover;box-shadow:inset 0 0 0 1px #ffffff20}
 button[data-name=puzzle]:before{background-image:url(assets/puzzle-front.jpg)}
 button[data-name=dice]:before{background-image:url(assets/dice-front.jpg)}
 h2{font-size:clamp(2.3rem,4.4vw,3.9rem);margin:16px 0 24px}
@@ -69,10 +69,14 @@ dl div:last-child{border:0}
 dt{font-size:1.05rem}dd{margin:0;color:var(--muted)}
 kbd,code{font:normal .88rem var(--mono);color:#edf6f2;white-space:nowrap}
 kbd{padding:4px 7px;background:#1a2021;border-radius:6px;border:1px solid #ffffff28;border-bottom-width:2px}
-code,.feed{color:var(--accent)}
+code{color:var(--accent)}
 .install{max-width:1190px;text-align:center}
 .install p{margin:.9em auto;max-width:680px}
-.feed{overflow-wrap:anywhere;display:inline-block;border-bottom:1px solid #62f6ad66}
+#copy-feed[hidden]{display:none}
+#copy-feed{margin:24px auto 0;padding:12px 18px;gap:10px;border:1px solid #63f7ad70;background:#63f7ad10;color:var(--accent);font-size:1rem;font-weight:600}
+#copy-feed:hover{background:#63f7ad20;border-color:var(--accent)}
+#copy-status{margin-top:10px;min-height:1.55em;color:var(--muted);font-size:.9rem}
+#feed-url{white-space:normal;overflow-wrap:anywhere;-webkit-user-select:all;user-select:all}
 footer{border-top:1px solid var(--line);gap:22px;flex-wrap:wrap;color:var(--muted);font-size:.92rem;padding-block:32px}
 footer a:first-child{margin-right:auto;color:#fff;font-weight:600}
 .visually-hidden{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
@@ -96,8 +100,8 @@ footer a:first-child{margin-right:auto;color:#fff;font-weight:600}
  nav{gap:14px;font-size:.86rem}nav a[href="#shortcuts"]{display:none}
  .hero{padding-top:36px;gap:28px}.intro p{font-size:1.01rem;margin-bottom:22px}
  .demo{width:100%}.download{font-size:1rem}.version{font-size:.8rem}
- button{font-size:.82rem;gap:5px;padding:10px 7px}.skins{padding:3px}button:before{width:15px;height:15px}
- small{font-size:.81rem;margin-top:13px}.feed{font-size:.85rem}footer{gap:16px}
+ button{font-size:.82rem;gap:5px;padding:10px 7px}.skins{padding:3px}.skins button:before{width:15px;height:15px}
+ small{font-size:.81rem;margin-top:13px}footer{gap:16px}
  dt{font-size:.94rem}kbd{font-size:.8rem;padding-inline:5px}
 }
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
