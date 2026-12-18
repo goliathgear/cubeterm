@@ -1,0 +1,32 @@
+#!/bin/bash
+set -euo pipefail
+
+# Git supplies one line per ref. Only branch updates have a new source tree to test.
+while read -r local_ref commit remote_ref previous; do
+    [[ "$remote_ref" == refs/heads/* && "$local_ref" != "(delete)" ]] || continue
+    echo "Testing CubeTerm ${commit:0:12} before pushing $remote_ref" >&2
+
+    # Reuse the local build cache when the checkout matches the outgoing commit.
+    head="$(git rev-parse HEAD)"
+    changes="$(git status --porcelain --untracked-files=all)"
+    if [[ "$commit" == "$head" && -z "$changes" ]]; then
+        bash Packaging/test.sh </dev/null >&2
+        head="$(git rev-parse HEAD)"
+        changes="$(git status --porcelain --untracked-files=all)"
+        if [[ "$commit" != "$head" || -n "$changes" ]]; then
+            echo "Checkout changed while testing. Review the changes and retry." >&2
+            exit 1
+        fi
+    else
+        # Test only the pushed files. Leave any local edits and the index untouched.
+        (
+            stage="$(mktemp -d "${TMPDIR:-/tmp}/cubeterm-push.XXXXXX")"
+            trap 'rm -rf "$stage"' EXIT
+            mkdir "$stage/CubeTerm"
+            git archive "$commit" | tar -xf - -C "$stage/CubeTerm"
+            unset $(git rev-parse --local-env-vars)
+            cd "$stage/CubeTerm"
+            bash Packaging/test.sh </dev/null >&2
+        )
+    fi
+done

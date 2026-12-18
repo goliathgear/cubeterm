@@ -1,0 +1,155 @@
+import AppKit
+import os
+
+/// The mount keeps AppKit's view hierarchy intact while Core Animation projects the card and all its subviews.
+@MainActor
+final class FacePanel: NSView {
+    let card = NSView()
+    private(set) var session: ShellSession?
+    var displayedTitle: String { title.stringValue }
+    private let title = NSTextField(labelWithString: "")
+    private let hint = NSTextField(labelWithString: "Drag to turn · ⇧ drag to copy")
+    private let material: FaceMaterial
+    var skin: CubeSkin { material.skin }
+    private let indicator = NSView()
+    let preview = NSView()
+    private let dirty = OSAllocatedUnfairLock(initialState: true)
+    private var showsPreview = false
+    private var lastScrollPosition = 0.0
+
+    init(face: Face, frame: CGRect, skin: CubeSkin) {
+        material = FaceMaterial(face: face, skin: skin)
+        super.init(frame: frame)
+        wantsLayer = true
+        card.wantsLayer = true
+        card.layer?.backgroundColor = ShellSession.background.cgColor
+        card.layer?.masksToBounds = true
+        card.layer?.allowsEdgeAntialiasing = true
+        addSubview(card)
+        card.addSubview(material)
+        preview.wantsLayer = true
+        preview.layer?.contentsGravity = .resize
+        preview.layer?.minificationFilter = .trilinear
+        preview.isHidden = true
+        indicator.wantsLayer = true
+        indicator.layer?.masksToBounds = false
+        indicator.layer?.cornerRadius = 3
+        indicator.layer?.shadowOffset = .zero
+        indicator.layer?.shadowOpacity = 0.85
+        indicator.layer?.shadowRadius = 4
+        title.font = .monospacedSystemFont(ofSize: 12, weight: .semibold)
+        title.lineBreakMode = .byTruncatingMiddle
+        hint.isHidden = true
+        hint.font = .systemFont(ofSize: 10)
+        hint.textColor = NSColor(srgbRed: 0.57, green: 0.65, blue: 0.62, alpha: 0.80)
+        hint.alignment = .right
+    }
+
+    func applySkin(_ skin: CubeSkin) {
+        if skin != material.skin { material.applySkin(skin) }
+        guard let session else { return }
+        title.textColor = skin == .obsidian ? NSColor(srgbRed: 0.73, green: 0.94, blue: 0.83, alpha: 1) : .white
+        session.applySkin(skin)
+        updateTitle()
+    }
+
+    // Until the first visit, only the surface is mounted on this face.
+    func attach(_ session: ShellSession, scrollback: Int) {
+        precondition(self.session == nil)
+        self.session = session
+        session.setProcessOutputHandler { [dirty] in dirty.withLock { $0 = true } }
+        applyScrollback(scrollback)
+        for view in [session, preview, indicator, title, hint] { card.addSubview(view) }
+        applySkin(skin)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is unavailable") }
+
+    func resize(panel: CGRect, canvas: CGRect) {
+        frame = canvas
+        card.frame = panel
+        let side = panel.width
+        material.fit(card.bounds)
+        preview.frame = CGRect(x: 14, y: 12, width: max(1, side - 28), height: max(1, side - 52))
+        session?.frame = preview.frame
+        dirty.withLock { $0 = true }
+        let hintWidth = ceil(hint.fittingSize.width)
+        indicator.frame = CGRect(x: 16, y: side - 23, width: 6, height: 6)
+        hint.frame = CGRect(x: side - 14 - hintWidth, y: side - 30, width: hintWidth, height: 18)
+        title.frame = CGRect(x: 29, y: side - 30, width: max(1, side - 45), height: 18)
+    }
+
+    func applyScrollback(_ lines: Int) {
+        guard let session else { return }
+        session.changeScrollback(lines == 0 ? nil : lines)
+        dirty.withLock { $0 = true }
+    }
+
+    func showHint(_ visible: Bool) {
+        hint.isHidden = !visible || hint.frame.minX < 175
+        let right = hint.isHidden ? card.bounds.width - 14 : hint.frame.minX - 8
+        title.frame.size.width = max(1, right - title.frame.minX)
+    }
+
+    func updateTitle() {
+        guard let session else { return }
+        dirty.withLock { $0 = true }
+        let light = session.status == nil ? session.caretColor : NSColor.systemOrange
+        indicator.layer?.backgroundColor = light.cgColor
+        indicator.layer?.shadowColor = light.cgColor
+        title.toolTip = session.hostname
+        title.stringValue = [session.hostname, session.status].compactMap { $0 }.joined(separator: " · ")
+    }
+
+    func present(_ plane: ProjectedFace, active: Bool) {
+        let wasHidden = isHidden
+        isHidden = !plane.visible
+        guard plane.visible, let layer else { return }
+        let pivot = CGPoint(x: bounds.minX + bounds.width * layer.anchorPoint.x,
+                            y: bounds.minY + bounds.height * layer.anchorPoint.y)
+        layer.sublayerTransform = plane.transform(modelCenter: CGPoint(x: card.frame.midX, y: card.frame.midY),
+                                                   anchor: pivot)
+        material.illuminate(plane, hasSession: active || session != nil)
+        guard let session else { return }
+        let emphasis = 0.52 + 0.48 * pow(max(0, plane.normal.z), 4)
+        preview.alphaValue = emphasis
+        title.alphaValue = emphasis
+        indicator.alphaValue = emphasis
+        let needsPreview = !active
+        let enteringPreview = wasHidden || showsPreview != needsPreview
+        if enteringPreview { dirty.withLock { $0 = true } }
+        showsPreview = needsPreview
+        preview.isHidden = active
+        session.isHidden = !active
+        if enteringPreview { refreshContent() }
+    }
+
+    func refreshContent() {
+        guard let session, !isHidden, window != nil else { return }
+        let offset = showsPreview ? lastScrollPosition : session.scrollPosition
+        let changed = dirty.withLock { value in
+            defer { value = false }
+            return value
+        }
+        guard changed || lastScrollPosition != offset else { return }
+        lastScrollPosition = offset
+        material.shadeText(downTo: session.frame.maxY - session.textCoverage * session.frame.height)
+
+        // Only angled faces need a bitmap. The front receives native input and drawing.
+        guard showsPreview else { return }
+        let suspension = session.suspendsRenderingWhenNotVisible
+        session.suspendsRenderingWhenNotVisible = false
+        session.isHidden = false
+        defer {
+            session.isHidden = true
+            session.suspendsRenderingWhenNotVisible = suspension
+        }
+        session.layoutSubtreeIfNeeded()
+        guard let bitmap = session.bitmapImageRepForCachingDisplay(in: session.bounds) else { return }
+        session.cacheDisplay(in: session.bounds, to: bitmap)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        preview.layer?.contents = bitmap.cgImage
+        CATransaction.commit()
+    }
+}

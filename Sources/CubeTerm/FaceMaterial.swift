@@ -1,0 +1,163 @@
+import AppKit
+import ImageIO
+import QuartzCore
+
+/// Obsidian shares one image. The other skins give each physical face its own artwork.
+@MainActor
+final class FaceMaterial: NSView {
+    static let image: CGImage? = {
+        guard let url = Bundle.module.url(forResource: "Obsidian", withExtension: "png"),
+              let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+        return CGImageSourceCreateImageAtIndex(source, 0, [kCGImageSourceShouldCacheImmediately: true] as CFDictionary)
+    }()
+
+    private let rim = CAGradientLayer()
+    private let stone = CALayer()
+    private let engraving = CALayer()
+    private let shade = CAGradientLayer()
+    private let reflection = CAGradientLayer()
+    private let readingShade = CAGradientLayer()
+    private let face: Face
+    private(set) var skin: CubeSkin
+
+    init(face: Face, skin: CubeSkin = .obsidian) {
+        self.face = face
+        self.skin = skin
+        super.init(frame: .zero)
+        wantsLayer = true
+        rim.locations = [0, 0.34, 0.64, 1]
+        rim.startPoint = CGPoint(x: 0.13, y: 1)
+        rim.endPoint = CGPoint(x: 0.87, y: 0)
+        layer?.addSublayer(rim)
+        stone.backgroundColor = ShellSession.background.cgColor
+        stone.masksToBounds = true
+        stone.borderWidth = 1.5
+        stone.borderColor = NSColor.black.withAlphaComponent(0.80).cgColor
+        layer?.addSublayer(stone)
+        engraving.minificationFilter = .trilinear
+        stone.addSublayer(engraving)
+
+        shade.locations = [0, 0.12, 0.42, 0.82, 1]
+        shade.startPoint = CGPoint(x: 0.5, y: 1)
+        shade.endPoint = CGPoint(x: 0.5, y: 0)
+        stone.addSublayer(shade)
+        stone.addSublayer(reflection)
+
+        // A feathered shadow follows the last occupied row. Blank space keeps its glow.
+        readingShade.startPoint = CGPoint(x: 0.5, y: 0.20)
+        readingShade.endPoint = CGPoint(x: 0.5, y: 0)
+        stone.addSublayer(readingShade)
+        applySkin(skin)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is unavailable") }
+
+    func applySkin(_ skin: CubeSkin) {
+        self.skin = skin
+        engraving.contents = skin.texture(for: face)
+        let original = skin == .obsidian
+        rim.colors = [NSColor(white: 0.33, alpha: 1).cgColor,
+                      (original ? NSColor(srgbRed: 0.05, green: 0.12, blue: 0.10, alpha: 1) : .black).cgColor,
+                      (original ? NSColor(srgbRed: 0.16, green: 0.29, blue: 0.23, alpha: 1) : .darkGray).cgColor,
+                      NSColor(white: 0.028, alpha: 1).cgColor]
+        let shading: [CGFloat] = original ? [0.90, 0.30, 0.02, 0.04, 0.60] : [0.84, 0.17, 0, 0, 0.12]
+        shade.colors = shading.map { NSColor.black.withAlphaComponent($0).cgColor }
+        let light = original ? NSColor(srgbRed: 0.56, green: 0.89, blue: 0.82, alpha: 1) : .white
+        reflection.colors = [0, original ? 0.066 : 0.17, 0].map { light.withAlphaComponent($0).cgColor }
+        // Ease the shadow into the white surface, where a linear fade has a visible edge.
+        let fade: [CGFloat] = skin == .dice ? [0.84, 0.79, 0.62, 0.39, 0.17, 0.04, 0] : [original ? 0.71 : 0.84, 0]
+        readingShade.colors = fade.map { NSColor.black.withAlphaComponent($0).cgColor }
+    }
+
+    func fit(_ rect: CGRect) {
+        frame = rect
+        rim.frame = bounds
+        stone.frame = bounds.insetBy(dx: 1, dy: 1)
+        engraving.bounds = stone.bounds
+        engraving.position = CGPoint(x: stone.bounds.midX, y: stone.bounds.midY)
+        shade.frame = stone.bounds
+        reflection.frame = stone.bounds
+        shadeText(downTo: stone.bounds.height * 0.85)
+    }
+
+    func shadeText(downTo baseline: CGFloat) {
+        let height = stone.bounds.height
+        let rect = CGRect(x: 0, y: baseline - 0.25 * height, width: stone.bounds.width, height: 1.25 * height)
+        guard rect != readingShade.frame else { return }
+        CATransaction.begin()
+        CATransaction.setAnimationDuration(rect.minY < readingShade.frame.minY ? 0.07 : 0.28)
+        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion { CATransaction.setDisableActions(true) }
+        readingShade.frame = rect
+        CATransaction.commit()
+    }
+
+    func illuminate(_ plane: ProjectedFace, hasSession: Bool) {
+        let n = plane.normal
+        // The glow falls away smoothly on the reading face and on horizontal surfaces.
+        let headOn = pow(max(0, n.z), 8)
+        let horizontal = n.y * n.y
+        if skin == .obsidian {
+            engraving.opacity = Float((0.88 - 0.26 * headOn) * (1 - 0.53 * horizontal))
+            shade.opacity = 1
+            readingShade.opacity = Float(headOn)
+        } else {
+            let frontLight = skin == .dice ? 0.20 : 0.10
+            engraving.opacity = Float(0.78 + 0.18 * max(0, n.y) + frontLight * headOn)
+            shade.opacity = hasSession ? Float(0.30 + 0.70 * headOn) : 0
+            readingShade.opacity = hasSession ? Float(0.56 + 0.44 * headOn) : 0
+        }
+        let mirror: CGFloat = skin == .obsidian && [.right, .left, .bottom].contains(face) ? -1 : 1
+        engraving.setAffineTransform(CGAffineTransform(rotationAngle: plane.materialAngle).scaledBy(x: mirror, y: 1))
+        reflection.opacity = Float(0.18 + 0.72 * horizontal + 0.20 * abs(n.x))
+        let shift = 0.38 * n.x
+        reflection.startPoint = CGPoint(x: -0.4 + shift, y: 1)
+        reflection.endPoint = CGPoint(x: 0.9 + shift, y: 0)
+    }
+}
+
+/// An explicit silhouette keeps the glow attached to the projected edges, even mid-turn.
+@MainActor
+final class CubeHalo: NSView {
+    private let spill = CAShapeLayer()
+    private let contact = CAShapeLayer()
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        wantsLayer = true
+        for shadow in [spill, contact] {
+            shadow.fillColor = ShellSession.background.cgColor
+            layer?.addSublayer(shadow)
+        }
+        contact.shadowColor = NSColor.black.cgColor
+        contact.shadowOpacity = 0.94
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is unavailable") }
+
+    func applySkin(_ skin: CubeSkin) {
+        spill.shadowColor = skin.glow.cgColor
+        spill.shadowOpacity = skin == .obsidian ? 0.60 : 0.33
+    }
+
+    func update(_ projection: CubeProjection) {
+        let path = CGMutablePath()
+        let h = projection.side / 2
+        for plane in projection.faces.values where plane.visible {
+            path.move(to: plane.point(x: -h, y: -h))
+            path.addLine(to: plane.point(x: h, y: -h))
+            path.addLine(to: plane.point(x: h, y: h))
+            path.addLine(to: plane.point(x: -h, y: h))
+            path.closeSubpath()
+        }
+        let margin = projection.haloMargin
+        spill.shadowRadius = margin * 0.36
+        spill.shadowOffset = CGSize(width: 0, height: -margin * 0.17)
+        contact.shadowRadius = margin * 0.12
+        contact.shadowOffset = CGSize(width: 0, height: -margin * 0.04)
+        for shadow in [spill, contact] {
+            shadow.frame = bounds
+            shadow.path = path
+            shadow.shadowPath = path
+        }
+    }
+}

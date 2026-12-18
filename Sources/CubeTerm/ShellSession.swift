@@ -1,0 +1,157 @@
+import AppKit
+import Darwin
+import SwiftTerm
+
+struct ShellCommand {
+    let path: String
+    var login = true
+
+    static var userShell: Self {
+        let accountShell = getpwuid(getuid())?.pointee.pw_shell.map { String(cString: $0) }
+        let candidates = [ProcessInfo.processInfo.environment["SHELL"], accountShell, "/bin/zsh"]
+        let shell = candidates.compactMap { $0 }.first { $0.hasPrefix("/") && FileManager.default.isExecutableFile(atPath: $0) }
+        return Self(path: shell ?? "/bin/sh")
+    }
+}
+
+@MainActor
+final class ShellSession: LocalProcessTerminalView {
+    static let background = NSColor(srgbRed: 0.010, green: 0.023, blue: 0.022, alpha: 1)
+    private var host = SessionHost()
+    private var observation: TerminalOscObservation?
+    var hostname: String { host.name }
+    let face: Face
+    var stateChanged: (() -> Void)?
+    private(set) var status: String?
+    var startupCommand: String?
+    private var launchCommand: ShellCommand?
+    private var startedAt: TimeInterval = 0
+    private var rapidExits = 0
+
+    init(face: Face, frame: NSRect) {
+        self.face = face
+        super.init(frame: frame)
+        copyOnSelect = .clipboard
+        font = .monospacedSystemFont(ofSize: 14, weight: .regular)
+        // Keep ANSI backgrounds opaque and let only default cells reveal the face.
+        nativeBackgroundColor = Self.background.withAlphaComponent(0)
+        nativeForegroundColor = NSColor(srgbRed: 0.90, green: 0.95, blue: 0.93, alpha: 1)
+        applySkin(.obsidian)
+        setAccessibilityLabel("\(hostname) terminal")
+    }
+
+    func applySkin(_ skin: CubeSkin) {
+        switch skin {
+        case .obsidian:
+            caretColor = NSColor(srgbRed: 0.35, green: 1, blue: 0.68, alpha: 1)
+            selectedTextBackgroundColor = NSColor(srgbRed: 0.08, green: 0.36, blue: 0.31, alpha: 1)
+        case .puzzle:
+            caretColor = NSColor(srgbRed: 0.42, green: 0.87, blue: 1, alpha: 1)
+            selectedTextBackgroundColor = NSColor(srgbRed: 0.08, green: 0.28, blue: 0.55, alpha: 1)
+        case .dice:
+            caretColor = .white
+            selectedTextBackgroundColor = NSColor(srgbRed: 0.25, green: 0.32, blue: 0.42, alpha: 1)
+        }
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is unavailable") }
+
+    /// Fraction of the visible screen through the last row containing text.
+    var textCoverage: CGFloat {
+        let rows = Int(getWindowSize().ws_row)
+        guard rows > 0, let last = visibleRowsText(0..<rows).lastIndex(where: { !$0.isEmpty }) else { return 0 }
+        return CGFloat(last + 1) / CGFloat(rows)
+    }
+
+    func launch(_ command: ShellCommand) {
+        rapidExits = 0
+        startShell(command)
+    }
+
+    // A shell that received a keystroke is not stuck in an unattended startup loop.
+    func noteUserInput() { rapidExits = 0 }
+
+    func stopShell() {
+        // Interactive shells can ignore SIGTERM. Hang up only our own PTY's shell,
+        // and disarm automatic restarts before the exit callback arrives.
+        guard launchCommand != nil else { return }
+        launchCommand = nil
+        let pid = process.shellPid
+        if pid > 0 { Darwin.kill(pid, SIGHUP) }
+        if process.running { terminate() }
+    }
+
+    private func startShell(_ command: ShellCommand) {
+        launchCommand = command
+        startedAt = ProcessInfo.processInfo.systemUptime
+        if status != nil {
+            selectNone()
+            resetToInitialState()
+            // SwiftTerm preserves a hidden cursor across a full reset.
+            feed(text: "\u{1b}[?25h")
+        }
+        host = SessionHost()
+        let acceptReport: @MainActor @Sendable (String, Bool) -> Void = { [weak self] name, fromTitle in
+            self?.refreshHost(report: name, fromTitle: fromTitle)
+        }
+        observation = observeOscEvents(codes: [0, 2, 7, 1337]) { event in
+            guard let name = SessionHost.reportedHost(code: event.code, payload: event.payload) else { return }
+            let fromTitle = event.code == 0 || event.code == 2
+            DispatchQueue.main.async { acceptReport(name, fromTitle) }
+        }
+        var env = ProcessInfo.processInfo.environment
+        env["SHELL"] = command.path
+        env["TERM"] = "xterm-256color"
+        env["COLORTERM"] = "truecolor"
+        env["TERM_PROGRAM"] = "CubeTerm"
+        env["CUBETERM_FACE"] = face.rawValue
+        env["LANG"] = env["LANG"] ?? "en_US.UTF-8"
+        let name = URL(fileURLWithPath: command.path).lastPathComponent
+        status = nil
+        startProcess(executable: command.path, environment: env.map { "\($0.key)=\($0.value)" },
+                     execName: command.login ? "-\(name)" : name,
+                     currentDirectory: FileManager.default.homeDirectoryForCurrentUser.path)
+        // Queue one input line on the newly opened PTY before accepting user input.
+        // The interactive shell handles quoting, aliases, SSH prompts and job control.
+        if process.running, let startupCommand {
+            send(txt: startupCommand + "\r")
+        }
+    }
+
+    func refreshHost(report: String? = nil, fromTitle: Bool = false) {
+        guard process.running, let fd = try? process.duplicatePrimaryDescriptor().get() else { return }
+        let group = tcgetpgrp(fd)
+        close(fd)
+        let previous = hostname
+        host.update(group: group, shell: process.shellPid, report: report, fromTitle: fromTitle)
+        if hostname != previous {
+            setAccessibilityLabel("\(hostname) terminal")
+            stateChanged?()
+        }
+    }
+
+    override func processTerminated(_ source: LocalProcess, exitCode: Int32?) {
+        super.processTerminated(source, exitCode: exitCode)
+        host = SessionHost()
+        observation = nil
+        setAccessibilityLabel("\(hostname) terminal")
+        status = exitCode.map { "Exited (\($0))" } ?? "Terminated"
+        // SwiftTerm has finished draining the old PTY by this callback. Reuse the
+        // view to preserve its face, keyboard focus and scrollback configuration.
+        if let command = launchCommand {
+            rapidExits = ProcessInfo.processInfo.systemUptime - startedAt < 2 ? rapidExits + 1 : 0
+            if rapidExits < 3 {
+                startShell(command)
+            } else {
+                status = "Shell keeps exiting · Restart from Cube menu"
+            }
+        }
+        stateChanged?()
+    }
+
+    override func processFailedToStart(_ source: LocalProcess, error: LocalProcessError) {
+        super.processFailedToStart(source, error: error)
+        status = "Launch failed"
+        stateChanged?()
+    }
+}

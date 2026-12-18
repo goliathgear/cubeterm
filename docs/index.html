@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#080b0c">
+  <meta name="description" content="A free, open-source terminal for Apple silicon Macs. Drag a cube to switch between six shell sessions, each with its own history and startup command.">
+  <title>CubeTerm — A rotating terminal for macOS</title>
+  <link rel="icon" href="assets/icon.png">
+  <link rel="stylesheet" href="site.css">
+  <script defer src="cube.js"></script>
+</head>
+<body>
+<header class="wrap">
+  <a class="brand" href="./"><img width="46" height="46" src="assets/icon.png" alt="">CubeTerm</a>
+  <nav aria-label="Main">
+    <a href="#sessions">Sessions</a><a href="#shortcuts">Shortcuts</a>
+    <a href="https://github.com/goliathgear/cubeterm/releases">Releases</a>
+    <a class="git" href="https://github.com/goliathgear/cubeterm" aria-label="CubeTerm on GitHub"><svg width="21" height="21" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 .7a11.5 11.5 0 0 0-3.64 22.41c.58.11.79-.25.79-.56v-2.2c-3.21.7-3.89-1.36-3.89-1.36-.52-1.34-1.28-1.69-1.28-1.69-1.04-.72.08-.7.08-.7 1.16.08 1.77 1.18 1.77 1.18 1.03 1.76 2.7 1.25 3.36.96.1-.75.4-1.25.73-1.54-2.56-.29-5.25-1.28-5.25-5.71 0-1.26.45-2.3 1.18-3.1-.12-.29-.51-1.46.12-3.04 0 0 .97-.31 3.17 1.19a11.17 11.17 0 0 1 5.78 0c2.2-1.5 3.17-1.19 3.17-1.19.63 1.58.24 2.75.12 3.04.74.8 1.18 1.84 1.18 3.1 0 4.44-2.7 5.42-5.27 5.7.42.36.79 1.06.79 2.14v3.22c0 .31.21.68.8.56A11.5 11.5 0 0 0 12 .7Z"/></svg><span>GitHub</span></a>
+  </nav>
+</header>
+<main>
+  <section class="hero wrap">
+    <div class="intro">
+      <div class="eyebrow"><span aria-hidden="true">&gt;_</span> Native terminal for macOS</div>
+      <h1>Six sessions.<br><em>One cube.</em></h1>
+      <p>Drag to turn between shells. Keep a build running on one face, watch logs on another, and jump back to your SSH session with a tap of Option.</p>
+      <div class="get">
+        <a class="download" id="download" href="https://github.com/goliathgear/cubeterm/releases/latest"><svg width="21" height="23" viewBox="0 0 24 26" aria-hidden="true"><path fill="currentColor" d="M17.3 0c.2 1.6-.5 3.1-1.3 4.1-1 1.2-2.4 2-3.9 1.9-.2-1.4.5-3 1.5-4.1C14.5.9 16 .1 17.3 0ZM22 18.8c-.5 1.5-1 2.5-1.9 3.8-1.1 1.6-2.3 3.3-4.1 3.2-1.6 0-2.1-1.1-4.3-1.1-2.1 0-2.8 1.1-4.4 1.2-1.7 0-3-1.8-4.1-3.4C.2 18 .1 12.7 1.9 9.8 3.1 7.9 5 6.7 7 6.7c1.8 0 3 1.1 4.6 1.1 1.5 0 2.4-1.1 4.6-1.1 1.7 0 3.6.9 4.9 2.5-4.3 2.4-3.6 7.8.9 9.6Z"/></svg>Download for Mac</a>
+        <a class="version" href="https://github.com/goliathgear/cubeterm/releases/latest">Latest release</a>
+      </div>
+      <small>Apple silicon &nbsp;·&nbsp; macOS 14+ &nbsp;·&nbsp; Free and open source</small>
+    </div>
+    <div class="demo" data-skin="obsidian">
+      <div id="stage" tabindex="0" role="group" aria-label="Interactive CubeTerm preview. Drag or use the arrow keys to turn the cube.">
+        <div class="camera"><div id="cube" aria-hidden="true"></div></div>
+        <div id="announce" class="visually-hidden" aria-live="polite"></div>
+      </div>
+      <div class="hint"><svg width="20" height="16" viewBox="0 0 24 18" aria-hidden="true"><path d="M5 13c-2-1-4-2.3-4-4 0-3 5-5 11-5s11 2 11 5-5 5-11 5H8m3-3-3 3 3 3" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linejoin="round"/></svg> Drag to turn</div>
+      <div class="skins" role="group" aria-label="Preview a skin">
+        <button type="button" data-name="obsidian" aria-pressed="true">Obsidian</button>
+        <button type="button" data-name="puzzle" aria-pressed="false">Puzzle Cube</button>
+        <button type="button" data-name="dice" aria-pressed="false">Dice</button>
+      </div>
+    </div>
+  </section>
+  <section class="details wrap" id="sessions">
+    <div class="details-copy">
+      <div class="eyebrow">Session switcher</div>
+      <h2>Find a shell by hostname.</h2>
+      <p>Tap <kbd>⌥ Option</kbd> to see every open session. Pick a hostname and the cube turns straight to it. Your processes and scrollback stay where you left them.</p>
+      <p>CubeTerm starts one local shell. The other five faces wait until you bring them forward, even if you spin past them.</p>
+    </div>
+    <img loading="lazy" src="assets/sessions.png" width="800" height="754" alt="CubeTerm’s white Dice skin with a session list showing local and remote hostnames">
+  </section>
+  <section class="details settings wrap" id="settings">
+    <img loading="lazy" src="assets/settings.png" width="550" height="658" alt="CubeTerm Settings with skin previews, scrollback, startup commands, and update controls">
+    <div class="details-copy">
+      <div class="eyebrow">Per-face commands</div>
+      <h2>Turn to connect.</h2>
+      <p>Give a face a startup command like <code>ssh staging</code>. The first time you turn to it, CubeTerm runs the command. Turn back later and you’re in the same session.</p>
+      <p>Open Settings with <kbd>⌘ ,</kbd> to choose a skin, change the 2,000-line scrollback limit, or set up a command. Use SSH keys and leave passwords out of these fields.</p>
+    </div>
+  </section>
+  <section class="keys wrap" id="shortcuts">
+    <div><div class="eyebrow">Quick reference</div><h2>At the keyboard.</h2></div>
+    <dl>
+      <div><dt>Show open sessions</dt><dd><kbd>⌥ Option</kbd></dd></div>
+      <div><dt>Turn the cube</dt><dd><kbd>⌘</kbd> <kbd>⌥</kbd> <kbd>Arrow key</kbd></dd></div>
+      <div><dt>Select and copy</dt><dd><kbd>⇧ Shift</kbd> + drag</dd></div>
+      <div><dt>Move the window</dt><dd><kbd>⌘</kbd> + drag</dd></div>
+      <div><dt>Paste into the shell</dt><dd><kbd>⌘</kbd> <kbd>V</kbd></dd></div>
+    </dl>
+  </section>
+  <section class="install wrap">
+    <h2>Install CubeTerm</h2>
+    <p>Open the signed, notarized disk image. Drag CubeTerm into Applications, eject the disk image, then launch the app. If you’re upgrading, finish your shell work and quit CubeTerm first.</p>
+    <p>Version 0.4.1 includes the update address. On older versions, paste this address into Settings under Software updates.</p>
+    <a class="feed" href="appcast.xml">https://goliathgear.github.io/cubeterm/appcast.xml</a>
+  </section>
+</main>
+<footer class="wrap"><a href="https://github.com/goliathgear">GoliathGear</a><a href="https://github.com/goliathgear/cubeterm/blob/main/LICENSE">GPLv3</a><a href="https://github.com/goliathgear/cubeterm/issues">Report an issue</a><a href="https://github.com/goliathgear/cubeterm/releases">All releases</a></footer>
+</body>
+</html>

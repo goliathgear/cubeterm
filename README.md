@@ -1,0 +1,82 @@
+# CubeTerm
+
+[Website and interactive demo](https://goliathgear.github.io/cubeterm/) · [Download for Mac](https://github.com/goliathgear/cubeterm/releases/latest) · [Release history](https://github.com/goliathgear/cubeterm/releases)
+
+CubeTerm is a native macOS terminal with a shell on each face of a rotating cube. Drag to change faces, or tap **Option** to jump straight to a session by hostname. Built with Swift, AppKit, Core Animation, and [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm).
+
+<img src="docs/assets/sessions.png" width="560" alt="CubeTerm on macOS with the open session switcher and white Dice skin">
+
+CubeTerm opens one local shell on the front of a borderless cube. Each of the other five faces starts a shell the first time it settles at the front. Unvisited faces show only the cube skin. Dragging past a face or canceling a turn leaves it unopened.
+
+Once opened, sessions keep running in the background. Returning to a face brings back its shell, scrollback, and any running commands.
+
+## Cube skins
+
+In **CubeTerm → Settings…** (Command-comma), click a skin to preview it on the whole cube. **Obsidian** is the default black relief with an emerald glow. **Puzzle Cube** has a scrambled grid of colored tiles. **Dice** has a polished white finish and recessed black pips, with opposite faces adding up to seven.
+
+Choose **Save** to keep the skin across launches. **Cancel** or closing Settings restores the previous skin. Switching skins leaves your shells and scrollback intact. Each face keeps its pattern as you turn the cube. The surface darkens behind text and brightens when you clear the screen. Explicit ANSI backgrounds stay opaque.
+
+## Controls
+
+- **Tap either Option key (⌥)** on its own or choose **Cube → Switch Session…**. Click an open session to turn it to the front. Each row shows the hostname and original face name. A checkmark marks the current session, and arrows show the turn from here. The U-turn means the opposite face. You can also use ↑ and ↓, then Return. Press Escape, tap Option again, or click outside the list to cancel.
+- **Drag any face** with the left mouse button to rotate. Hover over the hostname bar to see the gesture hints. Horizontal, vertical and diagonal motions all work. Release to settle on the nearest face, or press Escape during a drag to return to the starting face.
+- **Click a visible side** to bring it forward. Command–Option and an arrow key also turns the cube.
+- **Type or scroll** in the front terminal. Hold Shift and drag across text. Releasing the mouse copies the selection to the macOS clipboard. Double-clicking a word also copies it. Paste with Command-V.
+- **Command-drag** a face to move the cube across the desktop. The Window menu has size, minimize and close controls.
+- Typing `exit` or pressing Control-D at the local shell prompt starts a fresh shell on that face with a clean screen and empty scrollback. Logging out of SSH returns you to your local shell. If the new shell repeatedly fails at startup, use **Cube → Restart Exited Shell** to retry. Closing the cube or quitting stops all open shells.
+- **CubeTerm → Settings…** (Command-comma) sets the scrollback limit per session. It defaults to 2,000 lines. Save to apply the new limit to open and future sessions. Reducing it trims the oldest history. Set it to 0 to disable scrollback.
+
+Each open session shows the Mac’s hostname until you start a foreground SSH session. It then shows the SSH destination, including an SSH config alias, until the remote shell reports its own hostname through OSC 7, iTerm2 RemoteHost, or a shell title such as `user@host:~/work`. Disconnecting restores the local hostname. The macOS window title follows the focused face.
+
+## Startup commands
+
+Open **CubeTerm → Settings…** with Command-comma. Each row uses the face’s original name. The green label identifies the face currently in front. Enter one shell command per face, such as `ssh user@host` or `cd ~/Projects`, and save. Blank fields open an ordinary local prompt.
+
+The front command runs on launch. Other commands run when their faces first come forward. Revisiting a running session never repeats the command. Edits take effect the next time that face starts a local shell, including after a local `exit`. Logging out of SSH returns to the existing local shell.
+
+Commands are stored in plain text in macOS preferences and may appear in shell history. Use SSH config aliases, keys or an agent. Keep passwords and tokens out of the fields.
+
+## Install on another Mac
+
+CubeTerm runs on Apple silicon with macOS 14 or newer. Download the signed, notarized disk image from [GitHub Releases](https://github.com/goliathgear/cubeterm/releases/latest).
+
+Open the versioned Apple silicon DMG, drag CubeTerm into Applications, eject the disk image and launch the installed copy. If you already have an older build, finish your shell work and quit before replacing it. Version 0.1 needs a manual upgrade.
+
+Use the Developer ID signed disk image with its attached Apple notarization ticket for distribution. Local test images ending in `-local.dmg` use ad hoc signing. The Sparkle signature authenticates updates separately from Apple's checks.
+
+## Software updates
+
+CubeTerm uses [Sparkle](https://sparkle-project.org/) to check the signed [GitHub Pages feed](https://goliathgear.github.io/cubeterm/appcast.xml). Beginning with 0.4.1, the address is set by default. On older builds, enter `https://goliathgear.github.io/cubeterm/appcast.xml` under **CubeTerm → Settings… → Software updates**.
+
+You can replace the address with a custom HTTPS feed. Clear it and save to disable updates. A blank address stays blank across launches. Update checks contact GitHub and never include your terminal output or startup commands.
+
+- **Check daily** enables automatic checks. Turn it off for manual checks only.
+- **Install automatically on quit** lets Sparkle download updates in the background for installation when the app quits. This option starts off.
+- **CubeTerm → Check for Updates…** checks on demand. With no feed configured it opens Settings and selects the URL field.
+
+CubeTerm requires a signed feed for this app’s bundle identifier and verifies the downloaded update against its embedded public key before extraction. Changing the server address does not change which signing key the app trusts.
+
+## Build and run
+
+Use an Apple silicon Mac with macOS 14 or later, Xcode with Swift 6.2 or newer and the command line tools. From the CubeTerm folder, run
+
+```sh
+bash build-app.sh
+open dist/CubeTerm.app
+```
+
+For development, run `swift test` or `swift run CubeTerm`. Test live updates with the packaged app, which includes the updater configuration and embedded framework. To preview the installer locally, run `bash Packaging/release.sh --local`. This is also the default when no option is given.
+
+## Contributing
+
+Run `bash Packaging/test.sh` before submitting changes. It exercises the release workflow against temporary local repositories and runs the AppKit and shell tests. You can enable the same checks before branch pushes with `git config --local core.hooksPath .githooks` if you have no existing hooks.
+
+The site is served from `docs/` on `main`. Run `python3 -m http.server 8000 --bind 127.0.0.1 --directory docs` to try it locally. Its preview uses sample text and never starts a real shell. Keep the signed appcast byte-for-byte intact.
+
+## Prepare a release
+
+The release scripts target the official repository. See [the maintainer guide](Packaging/README.md) for signing, publishing, and recovery. For a fork, change the repository and feed addresses and create your own Sparkle signing key before distributing builds.
+
+## License
+
+Copyright © 2026 GoliathGear. CubeTerm is distributed under the [GNU General Public License, version 3 only](LICENSE) (GPL-3.0-only), without warranty. The release tag contains the matching source and build scripts. [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm) and [Sparkle](https://github.com/sparkle-project/Sparkle) retain their own licenses. See [Package.resolved](Package.resolved) for exact revisions and the app’s Resources folder for license notices.

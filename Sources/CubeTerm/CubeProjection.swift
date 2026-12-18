@@ -1,0 +1,159 @@
+import AppKit
+import QuartzCore
+import simd
+
+typealias Axis = SIMD3<Double>
+
+extension Face {
+    var normal: Axis {
+        switch self {
+        case .front: return [0, 0, 1]
+        case .back: return [0, 0, -1]
+        case .right: return [1, 0, 0]
+        case .left: return [-1, 0, 0]
+        case .top: return [0, 1, 0]
+        case .bottom: return [0, -1, 0]
+        }
+    }
+}
+
+extension CubePose {
+    var rotation: simd_quatd {
+        simd_quatd(simd_double3x3(rows: [right.normal, up.normal, front.normal]))
+    }
+
+    private static let orientations: [Self] = {
+        var pending = [Self()]
+        var seen = Set<Self>()
+        var result = [Self]()
+        while let pose = pending.popLast() {
+            guard seen.insert(pose).inserted else { continue }
+            result.append(pose)
+            pending += Turn.allCases.map { pose.turned($0) }
+        }
+        return result
+    }()
+
+    static func nearest(to rotation: simd_quatd) -> Self {
+        orientations.max {
+            abs(simd_dot($0.rotation.vector, rotation.vector)) < abs(simd_dot($1.rotation.vector, rotation.vector))
+        }!
+    }
+
+    // Local horizontal and vertical axes for upright terminal text at the start of a turn.
+    func axes(for face: Face) -> (Axis, Axis) {
+        if face == front { return (right.normal, up.normal) }
+        if face == front.opposite { return (-right.normal, up.normal) }
+        if face == right { return (-front.normal, up.normal) }
+        if face == right.opposite { return (front.normal, up.normal) }
+        return (right.normal, face == up ? -front.normal : front.normal)
+    }
+}
+
+struct ProjectedFace {
+    var center: CGPoint
+    var xAxis: CGPoint
+    var yAxis: CGPoint
+    var depthX: CGFloat
+    var depthY: CGFloat
+    let normal: Axis
+    let materialAngle: CGFloat
+    var determinant: CGFloat { xAxis.x * yAxis.y - yAxis.x * xAxis.y }
+    var visible: Bool { determinant > 0.0001 }
+
+    func point(x: CGFloat, y: CGFloat) -> CGPoint {
+        let w = 1 + depthX * x + depthY * y
+        return CGPoint(x: center.x + (xAxis.x * x + yAxis.x * y) / w,
+                       y: center.y + (xAxis.y * x + yAxis.y * y) / w)
+    }
+
+    func contains(_ point: CGPoint, side: CGFloat) -> Bool {
+        guard visible else { return false }
+        let dx = point.x - center.x, dy = point.y - center.y
+        let a = xAxis.x - dx * depthX, b = yAxis.x - dx * depthY
+        let c = xAxis.y - dy * depthX, d = yAxis.y - dy * depthY
+        let det = a * d - b * c
+        guard det > 0 else { return false }
+        let x = (dx * d - dy * b) / det, y = (dy * a - dx * c) / det
+        return max(abs(x), abs(y)) <= side / 2 + 0.00001
+    }
+
+    func transform(modelCenter: CGPoint, anchor: CGPoint) -> CATransform3D {
+        var plane = CATransform3DIdentity
+        plane.m11 = xAxis.x
+        plane.m12 = xAxis.y
+        plane.m14 = depthX
+        plane.m21 = yAxis.x
+        plane.m22 = yAxis.y
+        plane.m24 = depthY
+        let fromCard = CATransform3DMakeTranslation(anchor.x - modelCenter.x, anchor.y - modelCenter.y, 0)
+        let toWindow = CATransform3DMakeTranslation(center.x - anchor.x, center.y - anchor.y, 0)
+        return CATransform3DConcat(CATransform3DConcat(fromCard, plane), toWindow)
+    }
+}
+
+/// A pinhole camera looking along -Z, offset to expose the right and top faces.
+/// The image plane passes through the settled front face so its text stays at native scale.
+struct CubeProjection {
+    private static let distance = 4.0
+    private static let offset = SIMD2<Double>(0.39, 0.32)
+    private static let corners: [Axis] = [-0.5, 0.5].flatMap { (x: Double) in
+        [-0.5, 0.5].flatMap { (y: Double) in [-0.5, 0.5].map { Axis(x, y, $0) } }
+    }
+
+    private static func project(_ v: Axis) -> SIMD2<Double> {
+        let depth = 0.5 - v.z
+        return (SIMD2(v.x, v.y) + offset * depth) / (1 + depth / distance)
+    }
+
+    private static func extent(_ rotation: simd_quatd) -> CGRect {
+        let points = corners.map { project(rotation.act($0)) }
+        let xs = points.map(\.x), ys = points.map(\.y)
+        return CGRect(x: xs.min()!, y: ys.min()!, width: xs.max()! - xs.min()!, height: ys.max()! - ys.min()!)
+    }
+
+    private static let restingExtent = extent(CubePose().rotation)
+    let haloMargin: CGFloat
+    let side: CGFloat
+    let frontFrame: CGRect
+    let faces: [Face: ProjectedFace]
+
+    init(bounds: CGRect, orientation: simd_quatd, labels: CubePose) {
+        haloMargin = min(40, floor(min(bounds.width, bounds.height) * 0.046))
+        let width = max(1, bounds.width - 2 * haloMargin)
+        let height = max(1, bounds.height - 2 * haloMargin)
+        let rest = Self.restingExtent
+        let side = max(1, floor(min(width / rest.width, height / rest.height)))
+        self.side = side
+        frontFrame = CGRect(x: round(bounds.midX - (rest.midX + 0.5) * side),
+                            y: round(bounds.midY - (rest.midY + 0.5) * side), width: side, height: side)
+        let extent = Self.extent(orientation)
+        let scale = min(side, width / extent.width, height / extent.height)
+        let origin = CGPoint(x: frontFrame.midX + side * rest.midX - scale * extent.midX,
+                             y: frontFrame.midY + side * rest.midY - scale * extent.midY)
+
+        faces = Dictionary(uniqueKeysWithValues: Face.allCases.map { face in
+            let center = orientation.act(face.normal * 0.5)
+            let uv = Self.project(center)
+            let w = 1 + (0.5 - center.z) / Self.distance
+            func tangent(_ axis: Axis) -> (CGPoint, Double) {
+                let v = orientation.act(axis)
+                let derivative = (SIMD2(v.x, v.y) - Self.offset * v.z + uv * (v.z / Self.distance)) / w
+                return (CGPoint(x: derivative.x * scale / side, y: derivative.y * scale / side),
+                        -v.z / (Self.distance * w * side))
+            }
+            let (x, y) = labels.axes(for: face)
+            // Keep the engraving fixed to the cube when text turns upright on release.
+            let grain = CubePose().axes(for: face).0
+            let angle = atan2(simd_dot(grain, y), simd_dot(grain, x))
+            let (dx, wx) = tangent(x), (dy, wy) = tangent(y)
+            return (face, ProjectedFace(center: CGPoint(x: origin.x + uv.x * scale, y: origin.y + uv.y * scale),
+                                        xAxis: dx, yAxis: dy, depthX: wx, depthY: wy,
+                                        normal: 2 * center, materialAngle: angle))
+        })
+    }
+
+    func face(at point: CGPoint) -> Face? {
+        Face.allCases.first { faces[$0]!.contains(point, side: side) }
+    }
+}

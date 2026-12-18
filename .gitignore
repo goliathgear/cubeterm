@@ -1,0 +1,15 @@
+.build/
+.swiftpm/
+dist/
+.DS_Store
+__pycache__/
+
+# Local signing credentials and configuration
+.env
+.env.*
+*.p8
+*.p12
+*.key
+*.pem
+*.keychain-db
+*.provisionprofile
