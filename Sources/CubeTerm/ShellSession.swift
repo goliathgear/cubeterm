@@ -32,6 +32,10 @@ final class ShellSession: LocalProcessTerminalView {
         self.face = face
         super.init(frame: frame)
         copyOnSelect = .clipboard
+        let actions = NSMenu()
+        actions.addItem(withTitle: "Copy", action: #selector(copy(_:)), keyEquivalent: "").target = self
+        actions.addItem(withTitle: "Paste", action: #selector(paste(_:)), keyEquivalent: "").target = self
+        menu = actions
         font = .monospacedSystemFont(ofSize: 14, weight: .regular)
         // Keep ANSI backgrounds opaque and let only default cells reveal the face.
         nativeBackgroundColor = Self.background.withAlphaComponent(0)
@@ -55,6 +59,19 @@ final class ShellSession: LocalProcessTerminalView {
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is unavailable") }
+
+    override func paste(_ sender: Any) {
+        if let cube = window as? CubeWindow { cube.paste(sender) }
+        else { pasteFromClipboard(sender) }
+    }
+
+    func pasteFromClipboard(_ sender: Any) {
+        guard process.running else { return }
+        noteUserInput()
+        selectNone()
+        // Keep SwiftTerm's clipboard handling, including bracketed paste for shells and editors.
+        super.paste(sender)
+    }
 
     /// Fraction of the visible screen through the last row containing text.
     var textCoverage: CGFloat {

@@ -14,6 +14,8 @@ Once opened, sessions keep running in the background. Returning to a face brings
 
 In **CubeTerm → Settings…** (Command-comma), click a skin to preview it on the whole cube. **Obsidian** is the default black relief with an emerald glow. **Puzzle Cube** has a scrambled grid of colored tiles. **Dice** has a polished white finish and recessed black pips, with opposite faces adding up to seven.
 
+Turning **Obsidian** sends branching arcs of light along its outer edges. Faster turns brighten the arcs. They fade when the cube stops, even if you’re still holding the mouse button. CubeTerm skips the effect when Reduce Motion or Dim Flashing Lights is enabled in macOS.
+
 Choose **Save** to keep the skin across launches. **Cancel** or closing Settings restores the previous skin. Switching skins leaves your shells and scrollback intact. Each face keeps its pattern as you turn the cube. The surface darkens behind text and brightens when you clear the screen. Explicit ANSI backgrounds stay opaque.
 
 ## Controls
@@ -21,7 +23,7 @@ Choose **Save** to keep the skin across launches. **Cancel** or closing Settings
 - **Tap either Option key (⌥)** on its own or choose **Cube → Switch Session…**. Click an open session to turn it to the front. Each row shows the hostname and original face name. A checkmark marks the current session, and arrows show the turn from here. The U-turn means the opposite face. You can also use ↑ and ↓, then Return. Press Escape, tap Option again, or click outside the list to cancel.
 - **Drag any face** with the left mouse button to rotate. Hover over the hostname bar to see the gesture hints. Horizontal, vertical and diagonal motions all work. Release to settle on the nearest face, or press Escape during a drag to return to the starting face.
 - **Click a visible side** to bring it forward. Command–Option and an arrow key also turns the cube.
-- **Type or scroll** in the front terminal. Hold Shift and drag across text. Releasing the mouse copies the selection to the macOS clipboard. Double-clicking a word also copies it. Paste with Command-V.
+- **Type or scroll** in the front terminal. Hold Shift and drag across text. Releasing the mouse copies the selection to the macOS clipboard. Double-clicking a word also copies it. Press **Command-V**, choose **Edit → Paste**, or right-click at the prompt and choose **Paste**. If a turn is settling, the paste goes to the incoming session.
 - **Command-drag** a face to move the cube across the desktop. The Window menu has size, minimize and close controls.
 - Typing `exit` or pressing Control-D at the local shell prompt starts a fresh shell on that face with a clean screen and empty scrollback. Logging out of SSH returns you to your local shell. If the new shell repeatedly fails at startup, use **Cube → Restart Exited Shell** to retry. Closing the cube or quitting stops all open shells.
 - **CubeTerm → Settings…** (Command-comma) sets the scrollback limit per session. It defaults to 2,000 lines. Save to apply the new limit to open and future sessions. Reducing it trims the oldest history. Set it to 0 to disable scrollback.

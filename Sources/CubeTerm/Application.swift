@@ -30,6 +30,28 @@ final class CubeWindow: NSWindow {
         isReleasedWhenClosed = false
     }
 
+    // AppKit can dispatch a menu shortcut before sendEvent gets the key-down.
+    // Resolve the destination first, even if the old face still has focus.
+    @objc func paste(_ sender: Any) {
+        guard let workspace, workspace.sessionSwitcher == nil, !workspace.isDragging, selection == nil else { return }
+        workspace.prepareForTyping()
+        makeFirstResponder(workspace.current)
+        workspace.current.pasteFromClipboard(sender)
+    }
+
+    private func handlePasteShortcut(_ event: NSEvent) -> Bool {
+        guard event.type == .keyDown, event.window === self,
+              event.modifierFlags.intersection([.command, .control, .option, .shift]) == .command,
+              event.charactersIgnoringModifiers?.lowercased() == "v",
+              firstResponder is ShellSession || firstResponder === self else { return false }
+        paste(event)
+        return true
+    }
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        handlePasteShortcut(event) || super.performKeyEquivalent(with: event)
+    }
+
     override func sendEvent(_ event: NSEvent) {
         guard let workspace else { super.sendEvent(event); return }
         let point = { workspace.convert(event.locationInWindow, from: nil) }
@@ -113,6 +135,7 @@ final class CubeWindow: NSWindow {
             press = nil
             return
         case .keyDown:
+            if handlePasteShortcut(event) { return }
             if workspace.isDragging {
                 if event.keyCode == 53 { workspace.endDrag(cancel: true); press = nil }
                 return

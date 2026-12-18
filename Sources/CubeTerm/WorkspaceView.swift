@@ -133,12 +133,18 @@ final class WorkspaceView: NSView {
         panels[pose.front]?.showHint(false)
     }
 
-    private func render() {
+    private func renderTurn(to rotation: simd_quatd) {
+        let angle = 2 * acos(min(1, abs(simd_dot(orientation.vector, rotation.vector))))
+        orientation = rotation
+        render(turnAngle: angle)
+    }
+
+    private func render(turnAngle: Double = 0) {
         projection = CubeProjection(bounds: bounds, orientation: orientation, labels: pose)
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         halo.frame = bounds
-        halo.update(projection)
+        halo.update(projection, turnAngle: turnAngle)
         for (face, panel) in panels {
             if bounds.size != lastSize { panel.resize(panel: projection.frontFrame, canvas: bounds) }
             panel.present(projection.faces[face]!, active: face == pose.front)
@@ -179,6 +185,7 @@ final class WorkspaceView: NSView {
 
     func stop() {
         dismissSessionSwitcher()
+        halo.lightning.stop()
         previewTimer?.invalidate()
         previewTimer = nil
         timer?.invalidate()
@@ -204,7 +211,10 @@ final class WorkspaceView: NSView {
     }
 
     func prepareForTyping() {
-        if let target { finish(target) }
+        if let target {
+            halo.lightning.stop()
+            finish(target)
+        }
     }
 
     func toggleSessionSwitcher() {
@@ -266,8 +276,7 @@ final class WorkspaceView: NSView {
                 guard let self else { timer.invalidate(); return }
                 let t = min(1, (CACurrentMediaTime() - began) / duration)
                 if t >= 1 { self.finish(destination); return }
-                self.orientation = simd_slerp(start, end, t * t * (3 - 2 * t))
-                self.render()
+                self.renderTurn(to: simd_slerp(start, end, t * t * (3 - 2 * t)))
             }
         }
         timer = animation
@@ -293,8 +302,7 @@ final class WorkspaceView: NSView {
         lastPoint = point
         let angle = distance * .pi / (projection.side * 0.95)
         let delta = simd_quatd(angle: angle, axis: Axis(-dy / distance, dx / distance, 0))
-        orientation = simd_normalize(delta * orientation)
-        render()
+        renderTurn(to: simd_normalize(delta * orientation))
     }
 
     func endDrag(cancel: Bool = false) {

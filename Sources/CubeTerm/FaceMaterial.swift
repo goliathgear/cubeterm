@@ -120,6 +120,7 @@ final class FaceMaterial: NSView {
 final class CubeHalo: NSView {
     private let spill = CAShapeLayer()
     private let contact = CAShapeLayer()
+    let lightning = TurnLightning()
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -130,16 +131,19 @@ final class CubeHalo: NSView {
         }
         contact.shadowColor = NSColor.black.cgColor
         contact.shadowOpacity = 0.94
+        layer?.addSublayer(lightning.layer)
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is unavailable") }
 
     func applySkin(_ skin: CubeSkin) {
+        lightning.stop()
+        lightning.layer.isHidden = skin != .obsidian
         spill.shadowColor = skin.glow.cgColor
         spill.shadowOpacity = skin == .obsidian ? 0.60 : 0.33
     }
 
-    func update(_ projection: CubeProjection) {
+    func update(_ projection: CubeProjection, turnAngle: Double = 0) {
         let path = CGMutablePath()
         let h = projection.side / 2
         for plane in projection.faces.values where plane.visible {
@@ -158,6 +162,14 @@ final class CubeHalo: NSView {
             shadow.frame = bounds
             shadow.path = path
             shadow.shadowPath = path
+        }
+        if lightning.layer.frame != bounds {
+            lightning.stop()
+            lightning.layer.frame = bounds
+        }
+        if turnAngle > 0, !lightning.layer.isHidden, TurnLightning.motionAllowed {
+            lightning.energize(projection, angle: turnAngle, time: CACurrentMediaTime(),
+                               scale: window?.backingScaleFactor ?? 2)
         }
     }
 }

@@ -117,8 +117,10 @@ struct CubeProjection {
     let side: CGFloat
     let frontFrame: CGRect
     let faces: [Face: ProjectedFace]
+    private let labels: CubePose
 
     init(bounds: CGRect, orientation: simd_quatd, labels: CubePose) {
+        self.labels = labels
         haloMargin = min(40, floor(min(bounds.width, bounds.height) * 0.046))
         let width = max(1, bounds.width - 2 * haloMargin)
         let height = max(1, bounds.height - 2 * haloMargin)
@@ -155,5 +157,28 @@ struct CubeProjection {
 
     func face(at point: CGPoint) -> Face? {
         Face.allCases.first { faces[$0]!.contains(point, side: side) }
+    }
+
+    // A rim edge has one visible face and one hidden neighbor. Trace clockwise
+    // so the left-hand perpendicular always points out into the halo.
+    struct RimEdge {
+        let start, end: CGPoint
+        let id: Int
+    }
+
+    var rimEdges: [RimEdge] {
+        let visible = Set(Face.allCases.filter { faces[$0]!.visible }.map(\.normal))
+        let h = side / 2
+        var edges: [RimEdge] = []
+        for (index, face) in Face.allCases.enumerated() where visible.contains(face.normal) {
+            let plane = faces[face]!
+            let (x, y) = labels.axes(for: face)
+            let corners = [plane.point(x: -h, y: -h), plane.point(x: -h, y: h),
+                           plane.point(x: h, y: h), plane.point(x: h, y: -h)]
+            for (i, neighbor) in [-x, y, x, -y].enumerated() where !visible.contains(neighbor) {
+                edges.append(RimEdge(start: corners[i], end: corners[(i + 1) % 4], id: index * 4 + i))
+            }
+        }
+        return edges
     }
 }
