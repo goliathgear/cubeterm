@@ -3,19 +3,19 @@ import AppKit
 @MainActor
 final class CubeWindow: NSWindow {
     var workspace: WorkspaceView? { contentView as? WorkspaceView }
-    private var press: NSEvent?
     private var optionKey: UInt16?
-    private struct SelectionDrag {
-        let terminal: ShellSession
-        let previousMouseReporting: Bool
-        var startNewRange: Bool
+    private enum Press {
+        case terminal(ShellSession, NSEvent)
+        case selecting(ShellSession, previousMouseReporting: Bool)
+        case side(Face, CGPoint)
     }
-    private var selection: SelectionDrag?
+    private var press: Press?
 
-    private func endSelection() {
-        guard let selection else { return }
-        selection.terminal.allowMouseReporting = selection.previousMouseReporting
-        self.selection = nil
+    private func endPress() {
+        if case let .selecting(terminal, previous) = press {
+            terminal.allowMouseReporting = previous
+        }
+        press = nil
     }
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { true }
@@ -33,7 +33,7 @@ final class CubeWindow: NSWindow {
     // AppKit can dispatch a menu shortcut before sendEvent gets the key-down.
     // Resolve the destination first, even if the old face still has focus.
     @objc func paste(_ sender: Any) {
-        guard let workspace, workspace.sessionSwitcher == nil, !workspace.isDragging, selection == nil else { return }
+        guard let workspace, workspace.sessionSwitcher == nil, !workspace.isDragging, press == nil else { return }
         workspace.prepareForTyping()
         makeFirstResponder(workspace.current)
         workspace.current.pasteFromClipboard(sender)
@@ -62,7 +62,7 @@ final class CubeWindow: NSWindow {
             super.sendEvent(event)
             let pending = optionKey
             optionKey = nil
-            guard event.keyCode == 58 || event.keyCode == 61, selection == nil, !workspace.isDragging else { return }
+            guard event.keyCode == 58 || event.keyCode == 61, press == nil, !workspace.isDragging else { return }
             let flags = event.modifierFlags.intersection([.command, .control, .shift, .option, .function])
             if flags == .option, pending == nil {
                 optionKey = event.keyCode
@@ -84,60 +84,66 @@ final class CubeWindow: NSWindow {
         }
         switch event.type {
         case .leftMouseDown:
-            endSelection()
+            endPress()
             guard workspace.projection.face(at: point()) != nil else { break }
             makeKey()
             if event.modifierFlags.contains(.command) {
                 performDrag(with: event)
                 return
             }
-            let terminal = workspace.current
             let modifiers = event.modifierFlags.intersection([.shift, .control, .option])
-            if modifiers == .shift, !workspace.isSettling,
-               workspace.projection.face(at: point()) == workspace.pose.front,
-               let parent = terminal.superview,
+            if modifiers == .shift, workspace.beginDrag(at: point()) { return }
+            guard modifiers.isEmpty else { break }
+            workspace.prepareForTyping()
+            guard let face = workspace.projection.face(at: point()) else { return }
+            if face != workspace.pose.front {
+                press = .side(face, point())
+                return
+            }
+            let terminal = workspace.current
+            if let parent = terminal.superview,
                terminal.hitTest(parent.convert(event.locationInWindow, from: nil)) === terminal {
                 makeFirstResponder(terminal)
-                selection = SelectionDrag(terminal: terminal, previousMouseReporting: terminal.allowMouseReporting,
-                                          startNewRange: event.clickCount == 1)
-                terminal.allowMouseReporting = false
-                terminal.mouseDown(with: event)
+                // Wait to distinguish a click for a mouse-aware program from a local selection.
+                press = .terminal(terminal, event)
                 return
             }
-            if modifiers.isEmpty && workspace.beginDrag(at: point()) {
-                press = event
+        case .leftMouseDragged, .leftMouseUp:
+            if workspace.isDragging {
+                workspace.drag(to: point())
+                if event.type == .leftMouseUp { workspace.endDrag() }
                 return
             }
-        case .leftMouseDragged where selection != nil:
-            guard let drag = selection else { return }
-            if drag.startNewRange {
-                // SwiftTerm extends on Shift-click. A drag starts at the new press instead.
-                drag.terminal.selectNone()
-                selection?.startNewRange = false
+            guard let press else { break }
+            let released = event.type == .leftMouseUp
+            defer { if released { endPress() } }
+            switch press {
+            case let .side(face, origin):
+                let position = point()
+                if WorkspaceView.isDrag(from: origin, to: position) {
+                    endPress()
+                } else if released, workspace.projection.face(at: position) == face,
+                          let turn = workspace.pose.direction(to: face) {
+                    workspace.rotate(turn)
+                }
+            case let .terminal(terminal, _), let .selecting(terminal, _):
+                if case let .terminal(_, down) = press {
+                    let dragged = WorkspaceView.isDrag(from: down.locationInWindow, to: event.locationInWindow)
+                    guard released || dragged else { return }
+                    if dragged {
+                        self.press = .selecting(terminal, previousMouseReporting: terminal.allowMouseReporting)
+                        terminal.allowMouseReporting = false
+                    }
+                    terminal.mouseDown(with: down)
+                }
+                if released { terminal.mouseUp(with: event) }
+                else { terminal.mouseDragged(with: event) }
             }
-            drag.terminal.mouseDragged(with: event)
-            return
-        case .leftMouseUp where selection != nil:
-            selection?.terminal.mouseUp(with: event)
-            endSelection()
-            return
-        case .leftMouseDragged where workspace.isDragging:
-            workspace.drag(to: point())
-            return
-        case .leftMouseUp where workspace.isDragging:
-            workspace.drag(to: point())
-            let click = !workspace.moved && workspace.projection.face(at: point()) == workspace.pose.front
-            workspace.endDrag()
-            if click, let down = press, workspace.current.bounds.contains(workspace.current.convert(event.locationInWindow, from: nil)) {
-                workspace.current.mouseDown(with: down)
-                workspace.current.mouseUp(with: event)
-            }
-            press = nil
             return
         case .keyDown:
             if handlePasteShortcut(event) { return }
             if workspace.isDragging {
-                if event.keyCode == 53 { workspace.endDrag(cancel: true); press = nil }
+                if event.keyCode == 53 { workspace.endDrag(cancel: true) }
                 return
             }
             workspace.prepareForTyping()
@@ -150,14 +156,13 @@ final class CubeWindow: NSWindow {
     override func resignKey() {
         optionKey = nil
         workspace?.dismissSessionSwitcher()
-        endSelection()
-        press = nil
+        endPress()
         workspace?.endDrag(cancel: true)
         super.resignKey()
     }
 
     @objc func switchSession(_ sender: Any?) {
-        guard selection == nil else { return }
+        guard press == nil else { return }
         workspace?.toggleSessionSwitcher()
     }
 }

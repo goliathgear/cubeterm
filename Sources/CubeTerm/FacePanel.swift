@@ -8,7 +8,7 @@ final class FacePanel: NSView {
     private(set) var session: ShellSession?
     var displayedTitle: String { title.stringValue }
     private let title = NSTextField(labelWithString: "")
-    private let hint = NSTextField(labelWithString: "Drag to turn · ⇧ drag to copy")
+    private let hint = NSTextField(labelWithString: "Drag to copy · ⇧ drag to turn")
     private let material: FaceMaterial
     var skin: CubeSkin { material.skin }
     private let indicator = NSView()

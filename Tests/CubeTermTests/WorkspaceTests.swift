@@ -87,7 +87,7 @@ final class WorkspaceTests: XCTestCase {
 
         func mouse(_ type: NSEvent.EventType, x: CGFloat, y: CGFloat) throws {
             let event = try XCTUnwrap(NSEvent.mouseEvent(with: type, location: NSPoint(x: x, y: y),
-                modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber,
+                modifierFlags: .shift, timestamp: 0, windowNumber: window.windowNumber,
                 context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
             window.sendEvent(event)
         }

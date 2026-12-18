@@ -125,6 +125,13 @@ async function latestRelease() {
   const link = document.querySelector(".version");
   link.textContent = "v" + version;
   link.href = release + "tag/v" + version;
+
+  // Keep the gesture guide in sync with the download while the new controls are in preview.
+  const [major, minor, patch] = version.split(".").map(Number);
+  if (major > 0 || minor > 4 || (minor === 4 && patch > 1)) {
+    document.querySelector("#drag-action").textContent = "Select and copy";
+    document.querySelector("#shift-drag-action").textContent = "Turn the cube";
+  }
 }
 latestRelease().catch(() => {});
 

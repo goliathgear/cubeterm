@@ -4,11 +4,11 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#080b0c">
-  <meta name="description" content="A free, open-source terminal for Apple silicon Macs. Drag a cube to switch between six shell sessions, each with its own history and startup command.">
+  <meta name="description" content="A free, open-source terminal for Apple silicon Macs. Turn a cube to switch between six shell sessions, each with its own history and startup command.">
   <title>CubeTerm — A rotating terminal for macOS</title>
   <link rel="icon" href="assets/icon.png">
   <link rel="stylesheet" href="site.css?v=2">
-  <script defer src="cube.js?v=2"></script>
+  <script defer src="cube.js?v=3"></script>
 </head>
 <body>
 <header class="wrap">
@@ -24,7 +24,7 @@
     <div class="intro">
       <div class="eyebrow"><span aria-hidden="true">&gt;_</span> Native terminal for macOS</div>
       <h1>Six sessions.<br><em>One cube.</em></h1>
-      <p>Drag to turn between shells. Keep a build running on one face, watch logs on another, and jump back to your SSH session with a tap of Option.</p>
+      <p>Turn the cube to switch shells. Keep a build running on one face, watch logs on another, and jump back to your SSH session with a tap of Option.</p>
       <div class="get">
         <a class="download" id="download" href="https://github.com/goliathgear/cubeterm/releases/latest"><svg width="21" height="23" viewBox="0 0 24 26" aria-hidden="true"><path fill="currentColor" d="M17.3 0c.2 1.6-.5 3.1-1.3 4.1-1 1.2-2.4 2-3.9 1.9-.2-1.4.5-3 1.5-4.1C14.5.9 16 .1 17.3 0ZM22 18.8c-.5 1.5-1 2.5-1.9 3.8-1.1 1.6-2.3 3.3-4.1 3.2-1.6 0-2.1-1.1-4.3-1.1-2.1 0-2.8 1.1-4.4 1.2-1.7 0-3-1.8-4.1-3.4C.2 18 .1 12.7 1.9 9.8 3.1 7.9 5 6.7 7 6.7c1.8 0 3 1.1 4.6 1.1 1.5 0 2.4-1.1 4.6-1.1 1.7 0 3.6.9 4.9 2.5-4.3 2.4-3.6 7.8.9 9.6Z"/></svg>Download for Mac</a>
         <a class="version" href="https://github.com/goliathgear/cubeterm/releases/latest">Latest release</a>
@@ -36,7 +36,7 @@
         <div class="camera"><div id="cube" aria-hidden="true"></div></div>
         <div id="announce" class="visually-hidden" aria-live="polite"></div>
       </div>
-      <div class="hint"><svg width="20" height="16" viewBox="0 0 24 18" aria-hidden="true"><path d="M5 13c-2-1-4-2.3-4-4 0-3 5-5 11-5s11 2 11 5-5 5-11 5H8m3-3-3 3 3 3" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linejoin="round"/></svg> Drag to turn</div>
+      <div class="hint"><svg width="20" height="16" viewBox="0 0 24 18" aria-hidden="true"><path d="M5 13c-2-1-4-2.3-4-4 0-3 5-5 11-5s11 2 11 5-5 5-11 5H8m3-3-3 3 3 3" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linejoin="round"/></svg> Drag to turn the preview</div>
       <div class="skins" role="group" aria-label="Preview a skin">
         <button type="button" data-name="obsidian" aria-pressed="true">Obsidian</button>
         <button type="button" data-name="puzzle" aria-pressed="false">Puzzle Cube</button>
@@ -63,11 +63,12 @@
     </div>
   </section>
   <section class="keys wrap" id="shortcuts">
-    <div><div class="eyebrow">Quick reference</div><h2>At the keyboard.</h2></div>
+    <div><div class="eyebrow">Quick reference</div><h2>Keys and gestures.</h2></div>
     <dl>
       <div><dt>Show open sessions</dt><dd><kbd>⌥ Option</kbd></dd></div>
-      <div><dt>Turn the cube</dt><dd><kbd>⌘</kbd> <kbd>⌥</kbd> <kbd>Arrow key</kbd></dd></div>
-      <div><dt>Select and copy</dt><dd><kbd>⇧ Shift</kbd> + drag</dd></div>
+      <div><dt id="drag-action">Turn the cube</dt><dd>Drag</dd></div>
+      <div><dt id="shift-drag-action">Select and copy</dt><dd><kbd>⇧ Shift</kbd> + drag</dd></div>
+      <div><dt>Turn with keys</dt><dd><kbd>⌘</kbd> <kbd>⌥</kbd> <kbd>Arrow key</kbd></dd></div>
       <div><dt>Move the window</dt><dd><kbd>⌘</kbd> + drag</dd></div>
       <div><dt>Paste into the shell</dt><dd><kbd>⌘</kbd> <kbd>V</kbd></dd></div>
     </dl>

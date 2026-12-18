@@ -292,9 +292,13 @@ final class WorkspaceView: NSView {
         return true
     }
 
+    static func isDrag(from origin: CGPoint, to point: CGPoint) -> Bool {
+        hypot(point.x - origin.x, point.y - origin.y) >= 4
+    }
+
     func drag(to point: CGPoint) {
         guard let start = pressPoint, let last = lastPoint else { return }
-        if !moved && hypot(point.x - start.x, point.y - start.y) < 4 { return }
+        if !moved && !Self.isDrag(from: start, to: point) { return }
         let dx = point.x - last.x, dy = point.y - last.y
         let distance = hypot(dx, dy)
         guard distance > 0 else { return }

@@ -2,7 +2,7 @@
 
 [Website and interactive demo](https://goliathgear.github.io/cubeterm/) · [Download for Mac](https://github.com/goliathgear/cubeterm/releases/latest) · [Release history](https://github.com/goliathgear/cubeterm/releases)
 
-CubeTerm is a native macOS terminal with a shell on each face of a rotating cube. Drag to change faces, or tap **Option** to jump straight to a session by hostname. Built with Swift, AppKit, Core Animation, and [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm).
+CubeTerm is a native macOS terminal with a shell on each face of a rotating cube. Hold **Shift** and drag to change faces, or tap **Option** to jump straight to a session by hostname. Built with Swift, AppKit, Core Animation, and [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm).
 
 <img src="docs/assets/sessions.png" width="560" alt="CubeTerm on macOS with the open session switcher and white Dice skin">
 
@@ -21,12 +21,15 @@ Choose **Save** to keep the skin across launches. **Cancel** or closing Settings
 ## Controls
 
 - **Tap either Option key (⌥)** on its own or choose **Cube → Switch Session…**. Click an open session to turn it to the front. Each row shows the hostname and original face name. A checkmark marks the current session, and arrows show the turn from here. The U-turn means the opposite face. You can also use ↑ and ↓, then Return. Press Escape, tap Option again, or click outside the list to cancel.
-- **Drag any face** with the left mouse button to rotate. Hover over the hostname bar to see the gesture hints. Horizontal, vertical and diagonal motions all work. Release to settle on the nearest face, or press Escape during a drag to return to the starting face.
+- **Drag across text** in the front terminal to select it. Releasing the mouse copies the selection to the macOS clipboard. Double-clicking a word also copies it.
+- **Shift-drag any face** to rotate. Hover over the hostname bar to see the gesture hints. Horizontal, vertical and diagonal motions all work. Release to settle on the nearest face, or press Escape during a drag to return to the starting face.
 - **Click a visible side** to bring it forward. Command–Option and an arrow key also turns the cube.
-- **Type or scroll** in the front terminal. Hold Shift and drag across text. Releasing the mouse copies the selection to the macOS clipboard. Double-clicking a word also copies it. Press **Command-V**, choose **Edit → Paste**, or right-click at the prompt and choose **Paste**. If a turn is settling, the paste goes to the incoming session.
+- **Command-V** pastes into the front terminal. You can also choose **Edit → Paste** or right-click at the prompt and choose **Paste**. If a turn is settling, the paste goes to the incoming session.
 - **Command-drag** a face to move the cube across the desktop. The Window menu has size, minimize and close controls.
 - Typing `exit` or pressing Control-D at the local shell prompt starts a fresh shell on that face with a clean screen and empty scrollback. Logging out of SSH returns you to your local shell. If the new shell repeatedly fails at startup, use **Cube → Restart Exited Shell** to retry. Closing the cube or quitting stops all open shells.
 - **CubeTerm → Settings…** (Command-comma) sets the scrollback limit per session. It defaults to 2,000 lines. Save to apply the new limit to open and future sessions. Reducing it trims the oldest history. Set it to 0 to disable scrollback.
+
+In version 0.4.1 and earlier, drag to rotate and Shift-drag to select and copy.
 
 Each open session shows the Mac’s hostname until you start a foreground SSH session. It then shows the SSH destination, including an SSH config alias, until the remote shell reports its own hostname through OSC 7, iTerm2 RemoteHost, or a shell title such as `user@host:~/work`. Disconnecting restores the local hostname. The macOS window title follows the focused face.
 
