@@ -212,9 +212,9 @@ private final class PhotoFaceButton: NSButton {
     init(face: Face, frame: NSRect) {
         self.face = face
         super.init(frame: frame)
-        title = face.rawValue
-        isBordered = false
+        cell = SelectionTileCell(textCell: face.rawValue)
         setButtonType(.radio)
+        isBordered = false
         focusRingType = .exterior
     }
 

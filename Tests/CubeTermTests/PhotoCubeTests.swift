@@ -139,6 +139,62 @@ final class PhotoCubeTests: XCTestCase {
         XCTAssertTrue(condition())
     }
 
+    func testSkinAndPhotoFaceTilesAcceptClicksAcrossTheirBounds() async throws {
+        _ = NSApplication.shared
+        let suite = "CubeTermTests." + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let space = WorkspaceView(frame: CGRect(x: 0, y: 0, width: 720, height: 640),
+                                  defaults: defaults, photoStore: store)
+        let panel = SettingsPanel(updates: UpdateManager(defaults: defaults))
+        defer { panel.close() }
+        panel.show(for: space)
+
+        var eventNumber = 0
+        func clickTile(_ title: String, in window: NSWindow, x: CGFloat, y: CGFloat) throws {
+            eventNumber += 1
+            let buttons = try XCTUnwrap(window.contentView).subviews.compactMap { $0 as? NSButton }
+            let button = try XCTUnwrap(buttons.first { $0.title == title })
+            let point = button.convert(NSPoint(x: x, y: y), to: nil)
+            func mouse(_ type: NSEvent.EventType) throws -> NSEvent {
+                try XCTUnwrap(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
+                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                    context: nil, eventNumber: eventNumber, clickCount: 1, pressure: 1))
+            }
+            // performClick bypasses hit testing. AppKit can consume mouse-up during
+            // mouse-down tracking or leave it for the window to dispatch.
+            NSApp.postEvent(try mouse(.leftMouseUp), atStart: true)
+            window.sendEvent(try mouse(.leftMouseDown))
+            if let up = window.nextEvent(matching: .leftMouseUp, until: .distantPast,
+                                         inMode: .eventTracking, dequeue: true) {
+                window.sendEvent(up)
+            }
+            XCTAssertEqual(button.state, .on, title)
+        }
+
+        // Right padding, label, top padding, and thumbnail.
+        let skins: [(CubeSkin, CGFloat, CGFloat)] = [
+            (.dice, 116, 24), (.puzzle, 65, 24), (.obsidian, 60, 5), (.photo, 22, 24)
+        ]
+        for (skin, x, y) in skins {
+            try clickTile(skin.title, in: panel, x: x, y: y)
+            XCTAssertEqual(space.skin, skin)
+        }
+        try click("Edit Photos…", in: panel)
+        let editor = try XCTUnwrap(panel.attachedSheet as? PhotoEditor)
+        try await waitUntil { editor.isVisible }
+        let faces: [(Face, CGFloat, CGFloat)] = [
+            (.right, 68, 24), (.back, 132, 24), (.left, 70, 5),
+            (.top, 24, 24), (.bottom, 122, 43), (.front, 6, 25)
+        ]
+        for (face, x, y) in faces {
+            try clickTile(face.rawValue, in: editor, x: x, y: y)
+            XCTAssertEqual(editor.face, face)
+        }
+        try click("Cancel", in: editor)
+        try await waitUntil { panel.attachedSheet == nil }
+    }
+
     func testEditDormantFaceSaveReopenRestoreAndCancel() async throws {
         _ = NSApplication.shared
         let suite = "CubeTermTests." + UUID().uuidString

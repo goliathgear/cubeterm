@@ -1,5 +1,15 @@
 import AppKit
 
+/// The custom skin and photo tiles fill the cell, beyond AppKit's radio indicator and title.
+@MainActor
+final class SelectionTileCell: NSButtonCell {
+    override func hitTest(for event: NSEvent, in cellFrame: NSRect, of controlView: NSView) -> NSCell.HitResult {
+        let point = controlView.convert(event.locationInWindow, from: nil)
+        guard controlView.isMousePoint(point, in: cellFrame) else { return [] }
+        return isEnabled ? [.contentArea, .trackableArea] : .contentArea
+    }
+}
+
 /// A native radio button with a miniature cube drawn from the actual face textures.
 @MainActor
 final class SkinButton: NSButton {
@@ -10,9 +20,9 @@ final class SkinButton: NSButton {
         self.skin = skin
         swatch = Self.thumbnail(skin)
         super.init(frame: frame)
+        cell = SelectionTileCell(textCell: skin.title)
         setButtonType(.radio)
         isBordered = false
-        title = skin.title
         identifier = NSUserInterfaceItemIdentifier("skin.\(skin.rawValue)")
         setAccessibilityLabel("\(skin.title) skin")
         focusRingType = .exterior
