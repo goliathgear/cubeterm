@@ -4,6 +4,40 @@ import XCTest
 
 @MainActor
 final class FaceMaterialTests: XCTestCase {
+    func testRoundedOutlineClipsOnlyTheOuterCorners() throws {
+        let pose = CubePose()
+        for width in [380, 800, 1800] {
+            let bounds = CGRect(x: 0, y: 0, width: width, height: width)
+            let cube = CubeProjection(bounds: bounds, orientation: pose.rotation, labels: pose)
+            let front = cube.frontFrame
+            let tip = CGPoint(x: front.minX + 0.5, y: front.minY + 0.5)
+            XCTAssertNil(cube.face(at: tip))
+            XCTAssertEqual(cube.face(at: CGPoint(x: front.minX + 14, y: front.minY + 12)), .front)
+            // Three faces meet here. There must be no hole between their rounded materials.
+            XCTAssertTrue(cube.outline.contains(CGPoint(x: front.maxX, y: front.maxY)))
+            for plane in cube.faces.values where plane.visible {
+                XCTAssertTrue(cube.outline.contains(plane.center))
+            }
+        }
+    }
+
+    func testFilletFollowsTheCubeAndLeavesTheGlowOutsideTheMask() throws {
+        _ = NSApplication.shared
+        let space = WorkspaceView(frame: CGRect(x: 0, y: 0, width: 800, height: 754))
+        defer { space.stop() }
+        let halo = try XCTUnwrap(space.subviews.compactMap { $0 as? CubeHalo }.first)
+        let mask = try XCTUnwrap(space.panels[.front]?.superview?.layer?.mask as? CAShapeLayer)
+        let initial = try XCTUnwrap(mask.path)
+        XCTAssertTrue(space.beginDrag(at: try XCTUnwrap(space.projection.faces[.front]).center))
+        space.drag(to: CGPoint(x: 215, y: 280))
+        XCTAssertNotEqual(mask.path, initial)
+        XCTAssertEqual(mask.path, space.projection.outline)
+        XCTAssertNil(halo.layer?.mask)
+        let shadows = try XCTUnwrap(halo.layer?.sublayers?.compactMap(\.shadowPath))
+        XCTAssertFalse(shadows.isEmpty)
+        XCTAssertTrue(shadows.allSatisfy { $0 == space.projection.outline })
+    }
+
     func testReadingShadeTracksOutputAndClearingTheScreen() throws {
         _ = NSApplication.shared
         let texture = try XCTUnwrap(FaceMaterial.image)

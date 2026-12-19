@@ -15,7 +15,12 @@ const cube = document.querySelector("#cube");
 const faces = examples.map(([name, x, y, host, ...lines]) => {
   const face = document.createElement("div");
   face.className = "face";
-  face.style.transform = "rotateX(" + x + "deg) rotateY(" + y + "deg) translateZ(28.5cqw)";
+  const placement = "rotateX(" + x + "deg) rotateY(" + y + "deg) translateZ(28.5cqw)";
+  face.style.transform = placement;
+  // A slightly smaller solid closes the gaps where three rounded corners meet.
+  const core = document.createElement("div");
+  core.className = "core";
+  core.style.transform = "scale3d(.98,.98,.98) " + placement;
   const screen = document.createElement("div");
   screen.className = "screen";
   const title = document.createElement("strong");
@@ -37,7 +42,7 @@ const faces = examples.map(([name, x, y, host, ...lines]) => {
   }
   screen.append("\n❯ ", document.createElement("i"));
   face.append(screen);
-  cube.append(face);
+  cube.append(core, face);
   return {face, name, host, screen, basis: new DOMMatrix().rotate(x, y, 0)};
 });
 

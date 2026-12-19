@@ -17,6 +17,7 @@ final class FaceMaterial: NSView {
     private let shade = CAGradientLayer()
     private let reflection = CAGradientLayer()
     private let readingShade = CAGradientLayer()
+    private let bevels = [CAGradientLayer(), CAGradientLayer()]
     private let face: Face
     private(set) var skin: CubeSkin
 
@@ -31,8 +32,6 @@ final class FaceMaterial: NSView {
         layer?.addSublayer(rim)
         stone.backgroundColor = ShellSession.background.cgColor
         stone.masksToBounds = true
-        stone.borderWidth = 1.5
-        stone.borderColor = NSColor.black.withAlphaComponent(0.80).cgColor
         layer?.addSublayer(stone)
         engraving.minificationFilter = .trilinear
         stone.addSublayer(engraving)
@@ -47,6 +46,13 @@ final class FaceMaterial: NSView {
         readingShade.startPoint = CGPoint(x: 0.5, y: 0.20)
         readingShade.endPoint = CGPoint(x: 0.5, y: 0)
         stone.addSublayer(readingShade)
+        // Catch a narrow highlight just inside each edge, without filtering the terminal.
+        bevels[0].startPoint = CGPoint(x: 0, y: 0.5)
+        bevels[0].endPoint = CGPoint(x: 1, y: 0.5)
+        for bevel in bevels {
+            bevel.locations = [0, 0.005, 0.015, 0.985, 0.995, 1]
+            stone.addSublayer(bevel)
+        }
         applySkin(skin)
     }
 
@@ -56,13 +62,17 @@ final class FaceMaterial: NSView {
         self.skin = skin
         engraving.contents = skin.texture(for: face)
         let original = skin == .obsidian
-        rim.colors = [NSColor(white: 0.33, alpha: 1).cgColor,
+        rim.colors = [NSColor(white: 0.24, alpha: 1).cgColor,
                       (original ? NSColor(srgbRed: 0.05, green: 0.12, blue: 0.10, alpha: 1) : .black).cgColor,
                       (original ? NSColor(srgbRed: 0.16, green: 0.29, blue: 0.23, alpha: 1) : .darkGray).cgColor,
                       NSColor(white: 0.028, alpha: 1).cgColor]
         let shading: [CGFloat] = original ? [0.90, 0.30, 0.02, 0.04, 0.60] : [0.84, 0.17, 0, 0, 0.12]
         shade.colors = shading.map { NSColor.black.withAlphaComponent($0).cgColor }
         let light = original ? NSColor(srgbRed: 0.56, green: 0.89, blue: 0.82, alpha: 1) : .white
+        let glint = light.withAlphaComponent(original ? 0.13 : 0.18).cgColor
+        let edge = NSColor.black.withAlphaComponent(skin == .dice ? 0.25 : 0.52).cgColor
+        let clear = NSColor.clear.cgColor
+        for bevel in bevels { bevel.colors = [edge, glint, clear, clear, glint, edge] }
         reflection.colors = [0, original ? 0.066 : 0.17, 0].map { light.withAlphaComponent($0).cgColor }
         // Ease the shadow into the white surface, where a linear fade has a visible edge.
         let fade: [CGFloat] = skin == .dice ? [0.84, 0.79, 0.62, 0.39, 0.17, 0.04, 0] : [original ? 0.71 : 0.84, 0]
@@ -73,10 +83,12 @@ final class FaceMaterial: NSView {
         frame = rect
         rim.frame = bounds
         stone.frame = bounds.insetBy(dx: 1, dy: 1)
+        stone.cornerRadius = min(16, bounds.width * 0.019)
         engraving.bounds = stone.bounds
         engraving.position = CGPoint(x: stone.bounds.midX, y: stone.bounds.midY)
         shade.frame = stone.bounds
         reflection.frame = stone.bounds
+        for bevel in bevels { bevel.frame = stone.bounds }
         shadeText(downTo: stone.bounds.height * 0.85)
     }
 
@@ -144,15 +156,6 @@ final class CubeHalo: NSView {
     }
 
     func update(_ projection: CubeProjection, turnAngle: Double = 0) {
-        let path = CGMutablePath()
-        let h = projection.side / 2
-        for plane in projection.faces.values where plane.visible {
-            path.move(to: plane.point(x: -h, y: -h))
-            path.addLine(to: plane.point(x: h, y: -h))
-            path.addLine(to: plane.point(x: h, y: h))
-            path.addLine(to: plane.point(x: -h, y: h))
-            path.closeSubpath()
-        }
         let margin = projection.haloMargin
         spill.shadowRadius = margin * 0.36
         spill.shadowOffset = CGSize(width: 0, height: -margin * 0.17)
@@ -160,8 +163,8 @@ final class CubeHalo: NSView {
         contact.shadowOffset = CGSize(width: 0, height: -margin * 0.04)
         for shadow in [spill, contact] {
             shadow.frame = bounds
-            shadow.path = path
-            shadow.shadowPath = path
+            shadow.path = projection.outline
+            shadow.shadowPath = projection.outline
         }
         if lightning.layer.frame != bounds {
             lightning.stop()

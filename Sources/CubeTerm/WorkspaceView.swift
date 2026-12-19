@@ -13,6 +13,8 @@ final class WorkspaceView: NSView {
     private var headerTracking: NSTrackingArea?
     private var hoveringHeader = false
     private let halo = CubeHalo(frame: .zero)
+    private let surfaces = NSView()
+    private let silhouette = CAShapeLayer()
     private(set) var panels: [Face: FacePanel] = [:]
     private(set) var sessionSwitcher: SessionSwitcher?
     private(set) var pose = CubePose()
@@ -42,10 +44,13 @@ final class WorkspaceView: NSView {
         wantsLayer = true
         addSubview(halo)
         halo.applySkin(skin)
+        surfaces.wantsLayer = true
+        surfaces.layer?.mask = silhouette
+        addSubview(surfaces)
         for face in Face.allCases {
             let panel = FacePanel(face: face, frame: bounds, skin: skin)
             panels[face] = panel
-            addSubview(panel)
+            surfaces.addSubview(panel)
         }
         render()
         prepareFrontSession()
@@ -145,6 +150,10 @@ final class WorkspaceView: NSView {
         CATransaction.setDisableActions(true)
         halo.frame = bounds
         halo.update(projection, turnAngle: turnAngle)
+        surfaces.frame = bounds
+        silhouette.frame = surfaces.bounds
+        silhouette.contentsScale = window?.backingScaleFactor ?? 2
+        silhouette.path = projection.outline
         for (face, panel) in panels {
             if bounds.size != lastSize { panel.resize(panel: projection.frontFrame, canvas: bounds) }
             panel.present(projection.faces[face]!, active: face == pose.front)

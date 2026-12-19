@@ -117,10 +117,10 @@ struct CubeProjection {
     let side: CGFloat
     let frontFrame: CGRect
     let faces: [Face: ProjectedFace]
-    private let labels: CubePose
+    let outline: CGPath
+    let rimEdges: [RimEdge]
 
     init(bounds: CGRect, orientation: simd_quatd, labels: CubePose) {
-        self.labels = labels
         haloMargin = min(40, floor(min(bounds.width, bounds.height) * 0.046))
         let width = max(1, bounds.width - 2 * haloMargin)
         let height = max(1, bounds.height - 2 * haloMargin)
@@ -153,10 +153,12 @@ struct CubeProjection {
                                         xAxis: dx, yAxis: dy, depthX: wx, depthY: wy,
                                         normal: 2 * center, materialAngle: angle))
         })
+        (outline, rimEdges) = Self.roundedRim(faces, labels: labels, side: side, radius: min(26, scale * 0.034))
     }
 
     func face(at point: CGPoint) -> Face? {
-        Face.allCases.first { faces[$0]!.contains(point, side: side) }
+        guard outline.contains(point) else { return nil }
+        return Face.allCases.first { faces[$0]!.contains(point, side: side) }
     }
 
     // A rim edge has one visible face and one hidden neighbor. Trace clockwise
@@ -166,19 +168,43 @@ struct CubeProjection {
         let id: Int
     }
 
-    var rimEdges: [RimEdge] {
+    // Clip the entire solid once. Rounding six separate cards cuts holes where they meet.
+    private static func roundedRim(_ faces: [Face: ProjectedFace], labels: CubePose,
+                                   side: CGFloat, radius: CGFloat) -> (CGPath, [RimEdge]) {
         let visible = Set(Face.allCases.filter { faces[$0]!.visible }.map(\.normal))
         let h = side / 2
-        var edges: [RimEdge] = []
+        // Chain edges by their original 3D corners, even when two project almost on top of each other.
+        var links: [Axis: (next: Axis, vertex: CGPoint, edge: RimEdge)] = [:]
         for (index, face) in Face.allCases.enumerated() where visible.contains(face.normal) {
             let plane = faces[face]!
             let (x, y) = labels.axes(for: face)
+            let keys = [face.normal - x - y, face.normal - x + y, face.normal + x + y, face.normal + x - y]
             let corners = [plane.point(x: -h, y: -h), plane.point(x: -h, y: h),
                            plane.point(x: h, y: h), plane.point(x: h, y: -h)]
             for (i, neighbor) in [-x, y, x, -y].enumerated() where !visible.contains(neighbor) {
-                edges.append(RimEdge(start: corners[i], end: corners[(i + 1) % 4], id: index * 4 + i))
+                let j = (i + 1) % 4
+                let a = corners[i], b = corners[j]
+                // Leave lightning contacts on the straight section, including on foreshortened edges.
+                let dx = b.x - a.x, dy = b.y - a.y
+                let trim = min(0.25, radius / max(1, hypot(dx, dy)))
+                let start = CGPoint(x: a.x + trim * dx, y: a.y + trim * dy)
+                let end = CGPoint(x: b.x - trim * dx, y: b.y - trim * dy)
+                links[keys[i]] = (keys[j], a, RimEdge(start: start, end: end, id: index * 4 + i))
             }
         }
-        return edges
+        let path = CGMutablePath()
+        var edges: [RimEdge] = []
+        if let first = links.values.min(by: { $0.edge.id < $1.edge.id }) {
+            path.move(to: first.edge.start)
+            var current = first
+            for _ in 0..<links.count {
+                edges.append(current.edge)
+                path.addLine(to: current.edge.end)
+                current = links[current.next]!
+                path.addQuadCurve(to: current.edge.start, control: current.vertex)
+            }
+            path.closeSubpath()
+        }
+        return (path, edges)
     }
 }
