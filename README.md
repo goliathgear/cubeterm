@@ -26,6 +26,14 @@ Turning **Obsidian** sends branching arcs of light along its outer edges. Faster
 
 Choose **Save** to keep the skin across launches. **Cancel** or closing Settings restores the previous skin. Switching skins leaves your shells and scrollback intact. Each face keeps its pattern as you turn the cube. The surface darkens behind text and brightens when you clear the screen. Explicit ANSI backgrounds stay opaque.
 
+## Wide Mode
+
+Double-click the hostname bar or choose **Window → Toggle Wide Mode** (⌘⇧Return) to give a table or log more columns at the same font size. The first time you widen a face, it uses the available screen width. Drag either vertical edge of the front face to fine-tune the width. Press Escape during the drag to cancel.
+
+Double-click again to return to a square. CubeTerm remembers each face’s width and whether it was wide across turns and launches. The box folds back into a cube to turn, then opens to the next face’s saved width. Background shells keep their own column counts. Photos fill the wider frame without changing the saved crop.
+
+Long lines wrapped by the terminal can reflow as you widen it. If a command inserted line breaks or shortened columns itself, run it again in the wider terminal.
+
 ## Controls
 
 - **Tap either Option key (⌥)** on its own or choose **Cube → Switch Session…**. Click an open session to turn it to the front. Each row shows the hostname and original face name. A checkmark marks the current session, and arrows show the turn from here. The U-turn means the opposite face. You can also use ↑ and ↓, then Return. Press Escape, tap Option again, or click outside the list to cancel.

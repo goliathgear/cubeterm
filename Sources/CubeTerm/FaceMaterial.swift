@@ -34,6 +34,7 @@ final class FaceMaterial: NSView {
     private let face: Face
     private(set) var skin: CubeSkin
     private var hasPhoto = false
+    private var shadeBaseline: CGFloat?
     private(set) var texture: CGImage? {
         didSet { engraving.contents = texture }
     }
@@ -78,7 +79,17 @@ final class FaceMaterial: NSView {
     func applySkin(_ skin: CubeSkin) {
         self.skin = skin
         hasPhoto = false
+        engraving.sublayers?.forEach { $0.removeFromSuperlayer() }
         texture = skin.texture(for: face)
+        if skin == .dice {
+            engraving.contents = CubeSkin.dieBody
+            for _ in face.pips {
+                let layer = CALayer()
+                layer.contents = CubeSkin.singlePip
+                layer.minificationFilter = .trilinear
+                engraving.addSublayer(layer)
+            }
+        }
         let original = skin == .obsidian
         rim.colors = [NSColor(white: 0.24, alpha: 1).cgColor,
                       (original ? NSColor(srgbRed: 0.05, green: 0.12, blue: 0.10, alpha: 1) : .black).cgColor,
@@ -108,16 +119,16 @@ final class FaceMaterial: NSView {
         frame = rect
         rim.frame = bounds
         stone.frame = bounds.insetBy(dx: 1, dy: 1)
-        stone.cornerRadius = min(16, bounds.width * 0.019)
-        engraving.bounds = stone.bounds
+        stone.cornerRadius = min(16, bounds.height * 0.019)
         engraving.position = CGPoint(x: stone.bounds.midX, y: stone.bounds.midY)
         shade.frame = stone.bounds
         reflection.frame = stone.bounds
         for bevel in bevels { bevel.frame = stone.bounds }
-        shadeText(downTo: stone.bounds.height * 0.85)
+        shadeText(downTo: shadeBaseline ?? stone.bounds.height * 0.85)
     }
 
     func shadeText(downTo baseline: CGFloat) {
+        shadeBaseline = baseline
         let height = stone.bounds.height
         let rect = CGRect(x: 0, y: baseline - 0.25 * height, width: stone.bounds.width, height: 1.25 * height)
         guard rect != readingShade.frame else { return }
@@ -145,6 +156,19 @@ final class FaceMaterial: NSView {
             readingShade.opacity = hasSession ? Float(0.56 + 0.44 * headOn) : 0
         }
         let mirror: CGFloat = stoneTexture && [.right, .left, .bottom].contains(face) ? -1 : 1
+        // Keep the texture covered when a pole turn rotates the grain 90 degrees.
+        let size = stone.bounds.size
+        let sideways = !hasPhoto && abs(sin(plane.materialAngle)) > 0.5
+        engraving.bounds = CGRect(origin: .zero, size: sideways ? CGSize(width: size.height, height: size.width) : size)
+        engraving.contentsGravity = hasPhoto || stoneTexture ? .resizeAspectFill : .resize
+        if skin == .dice, let layers = engraving.sublayers {
+            let diameter = min(size.width, size.height) * 170 / 900
+            for (index, layer) in zip(face.pips, layers) {
+                layer.bounds = CGRect(x: 0, y: 0, width: diameter, height: diameter)
+                layer.position = CGPoint(x: engraving.bounds.width * (0.5 + CGFloat(index % 3 - 1) * 0.29),
+                                         y: engraving.bounds.height * (0.5 + CGFloat(1 - index / 3) * 0.29))
+            }
+        }
         // A photo follows the terminal's upright axes even when the same face is reached via a pole.
         engraving.setAffineTransform(hasPhoto ? .identity :
             CGAffineTransform(rotationAngle: plane.materialAngle).scaledBy(x: mirror, y: 1))

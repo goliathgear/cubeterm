@@ -8,7 +8,7 @@ final class FacePanel: NSView {
     private(set) var session: ShellSession?
     var displayedTitle: String { title.stringValue }
     private let title = NSTextField(labelWithString: "")
-    private let hint = NSTextField(labelWithString: "Drag to copy · ⇧ drag to turn")
+    private let hint = NSTextField(labelWithString: "Double-click to toggle width · Drag to copy · ⇧ drag to turn")
     private let material: FaceMaterial
     var skin: CubeSkin { material.skin }
     var texture: CGImage? { material.texture }
@@ -67,18 +67,29 @@ final class FacePanel: NSView {
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is unavailable") }
 
+    static func terminalFrame(in size: CGSize) -> CGRect {
+        CGRect(x: 14, y: 12, width: max(1, size.width - 28), height: max(1, size.height - 52))
+    }
+
     func resize(panel: CGRect, canvas: CGRect) {
         frame = canvas
         card.frame = panel
-        let side = panel.width
+        let width = panel.width, height = panel.height
         material.fit(card.bounds)
-        preview.frame = CGRect(x: 14, y: 12, width: max(1, side - 28), height: max(1, side - 52))
-        session?.frame = preview.frame
-        dirty.withLock { $0 = true }
+        preview.frame = Self.terminalFrame(in: panel.size)
         let hintWidth = ceil(hint.fittingSize.width)
-        indicator.frame = CGRect(x: 16, y: side - 23, width: 6, height: 6)
-        hint.frame = CGRect(x: side - 14 - hintWidth, y: side - 30, width: hintWidth, height: 18)
-        title.frame = CGRect(x: 29, y: side - 30, width: max(1, side - 45), height: 18)
+        indicator.frame = CGRect(x: 16, y: height - 23, width: 6, height: 6)
+        hint.frame = CGRect(x: width - 14 - hintWidth, y: height - 30, width: hintWidth, height: 18)
+        title.frame = CGRect(x: 29, y: height - 30, width: max(1, width - 45), height: 18)
+    }
+
+    // During a turn the card contracts, but the PTY retains its grid. Resizing
+    // background sessions would rewrap scrollback and signal remote programs.
+    func fitTerminal(in size: CGSize) {
+        let frame = Self.terminalFrame(in: size)
+        guard let session, session.frame != frame else { return }
+        session.frame = frame
+        dirty.withLock { $0 = true }
     }
 
     func applyScrollback(_ lines: Int) {

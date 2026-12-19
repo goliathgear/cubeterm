@@ -8,6 +8,7 @@ final class CubeWindow: NSWindow {
         case terminal(ShellSession, NSEvent)
         case selecting(ShellSession, previousMouseReporting: Bool)
         case side(Face, CGPoint)
+        case resize(WideMode.Drag)
     }
     private var press: Press?
 
@@ -16,6 +17,13 @@ final class CubeWindow: NSWindow {
             terminal.allowMouseReporting = previous
         }
         press = nil
+    }
+
+    private func cancelResize() {
+        guard case let .resize(drag) = press, let workspace else { return }
+        workspace.wideMode.cancel(drag, in: self)
+        workspace.layoutSubtreeIfNeeded()
+        endPress()
     }
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { true }
@@ -88,7 +96,9 @@ final class CubeWindow: NSWindow {
             guard workspace.projection.face(at: point()) != nil else { break }
             makeKey()
             if event.modifierFlags.contains(.command) {
+                workspace.prepareForTyping()
                 performDrag(with: event)
+                workspace.restoreWidth(animated: false)
                 return
             }
             let modifiers = event.modifierFlags.intersection([.shift, .control, .option])
@@ -96,6 +106,16 @@ final class CubeWindow: NSWindow {
             guard modifiers.isEmpty else { break }
             workspace.prepareForTyping()
             guard let face = workspace.projection.face(at: point()) else { return }
+            if face == workspace.pose.front, workspace.projection.header.contains(point()), event.clickCount == 2 {
+                workspace.toggleWideMode()
+                return
+            }
+            if let (edge, _) = workspace.projection.widthHandles.first(where: { $0.1.contains(point()) }),
+               let drag = workspace.wideMode.beginDrag(edge: edge, x: convertPoint(toScreen: event.locationInWindow).x,
+                                                        in: self) {
+                press = .resize(drag)
+                return
+            }
             if face != workspace.pose.front {
                 press = .side(face, point())
                 return
@@ -118,6 +138,15 @@ final class CubeWindow: NSWindow {
             let released = event.type == .leftMouseUp
             defer { if released { endPress() } }
             switch press {
+            case let .resize(drag):
+                let x = convertPoint(toScreen: event.locationInWindow).x
+                if abs(x - drag.start) >= 2 || frame != drag.frame {
+                    workspace.wideMode.update(drag, to: x, in: self)
+                    workspace.layoutSubtreeIfNeeded()
+                    if released {
+                        workspace.wideMode.saveDrag(for: workspace.pose.front, width: workspace.projection.frontFrame.width)
+                    }
+                }
             case let .side(face, origin):
                 let position = point()
                 if WorkspaceView.isDrag(from: origin, to: position) {
@@ -141,6 +170,10 @@ final class CubeWindow: NSWindow {
             }
             return
         case .keyDown:
+            if case .resize = press {
+                if event.keyCode == 53 { cancelResize() }
+                return
+            }
             if handlePasteShortcut(event) { return }
             if workspace.isDragging {
                 if event.keyCode == 53 { workspace.endDrag(cancel: true) }
@@ -156,6 +189,7 @@ final class CubeWindow: NSWindow {
     override func resignKey() {
         optionKey = nil
         workspace?.dismissSessionSwitcher()
+        cancelResize()
         endPress()
         workspace?.endDrag(cancel: true)
         super.resignKey()
@@ -164,6 +198,11 @@ final class CubeWindow: NSWindow {
     @objc func switchSession(_ sender: Any?) {
         guard press == nil else { return }
         workspace?.toggleSessionSwitcher()
+    }
+
+    @objc func toggleWideMode(_ sender: Any?) {
+        guard press == nil else { return }
+        workspace?.toggleWideMode()
     }
 }
 
@@ -222,13 +261,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     @objc private func closeWindow() { NSApp.keyWindow?.close() }
     @objc private func minimize() { window?.miniaturize(nil) }
     @objc private func resize(_ item: NSMenuItem) {
-        guard let window, let screen = window.screen else { return }
+        guard let window, let screen = window.screen, let workspace = window.workspace, !workspace.isDragging else { return }
+        workspace.prepareForTyping()
+        workspace.wideMode.setExtra(0, in: window)
         let available = screen.visibleFrame
         let height = clampHeight(window.frame.height + CGFloat(item.tag), available: available.size)
         let size = CGSize(width: round(height * 1.06), height: round(height))
         let x = max(available.minX, min(available.maxX - size.width, window.frame.midX - size.width / 2))
         let y = max(available.minY, min(available.maxY - size.height, window.frame.midY - size.height / 2))
         window.setFrame(CGRect(origin: CGPoint(x: x, y: y), size: size), display: true)
+        workspace.layoutSubtreeIfNeeded()
+        workspace.restoreWidth(animated: false)
     }
 
     private func clampHeight(_ height: CGFloat, available: CGSize) -> CGFloat {
@@ -270,6 +313,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         cube.addItem(.separator())
         cube.addItem(withTitle: "Restart Exited Shell", action: #selector(restart), keyEquivalent: "").target = self
         let windows = submenu("Window")
+        let wide = windows.addItem(withTitle: "Toggle Wide Mode", action: #selector(CubeWindow.toggleWideMode(_:)),
+                                   keyEquivalent: "\r")
+        wide.keyEquivalentModifierMask = [.command, .shift]
+        windows.addItem(.separator())
         for (name, key, delta) in [("Larger Cube", "+", 90), ("Smaller Cube", "-", -90)] {
             let item = windows.addItem(withTitle: name, action: #selector(resize(_:)), keyEquivalent: key)
             item.target = self

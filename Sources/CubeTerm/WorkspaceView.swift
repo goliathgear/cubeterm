@@ -29,10 +29,12 @@ final class WorkspaceView: NSView {
     private(set) var moved = false
     private var target: CubePose?
     private var timer: Timer?
+    let wideMode: WideMode
+    private var dragRotation = CubePose().rotation
     private var previewTimer: Timer?
     private var nextHostCheck: TimeInterval = 0
     var isDragging: Bool { pressPoint != nil }
-    var isSettling: Bool { target != nil }
+    var isSettling: Bool { target != nil || timer != nil }
     // A settled front always has a terminal, even before start() launches its PTY.
     var current: ShellSession { panels[pose.front]!.session! }
     private var lastSize: CGSize = .zero
@@ -40,6 +42,7 @@ final class WorkspaceView: NSView {
     init(frame: NSRect, command: ShellCommand = .userShell, defaults: UserDefaults = .standard,
          photoStore: PhotoStore = PhotoStore()) {
         self.defaults = defaults
+        wideMode = WideMode(defaults: defaults)
         self.photoStore = photoStore
         skin = CubeSkin.load(from: defaults)
         scrollbackLines = Scrollback.load(from: defaults)
@@ -68,7 +71,8 @@ final class WorkspaceView: NSView {
     private func prepareFrontSession() {
         let face = pose.front
         guard let panel = panels[face], panel.session == nil else { return }
-        let session = ShellSession(face: face, frame: panel.preview.frame)
+        let size = CGSize(width: projection.side + preferredExtra, height: projection.side)
+        let session = ShellSession(face: face, frame: FacePanel.terminalFrame(in: size))
         session.startupCommand = startupCommands[face]
         session.stateChanged = { [weak self, weak panel] in
             panel?.updateTitle()
@@ -150,12 +154,16 @@ final class WorkspaceView: NSView {
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
         if let headerTracking { removeTrackingArea(headerTracking) }
-        let front = projection.frontFrame
-        let rect = CGRect(x: front.minX, y: front.maxY - 38, width: front.width, height: 38)
-        let area = NSTrackingArea(rect: rect, options: [.mouseEnteredAndExited, .activeInKeyWindow],
+        let area = NSTrackingArea(rect: projection.header, options: [.mouseEnteredAndExited, .activeInKeyWindow],
                                   owner: self, userInfo: nil)
         addTrackingArea(area)
         headerTracking = area
+    }
+
+    override func resetCursorRects() {
+        super.resetCursorRects()
+        guard sessionSwitcher == nil else { return }
+        for (_, rect) in projection.widthHandles { addCursorRect(rect, cursor: .resizeLeftRight) }
     }
 
     override func mouseEntered(with event: NSEvent) {
@@ -177,7 +185,7 @@ final class WorkspaceView: NSView {
     }
 
     private func render(turnAngle: Double = 0) {
-        projection = CubeProjection(bounds: bounds, orientation: orientation, labels: pose)
+        projection = CubeProjection(bounds: bounds, orientation: orientation, labels: pose, extraWidth: wideMode.extra)
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         halo.frame = bounds
@@ -187,10 +195,23 @@ final class WorkspaceView: NSView {
         silhouette.contentsScale = window?.backingScaleFactor ?? 2
         silhouette.path = projection.outline
         for (face, panel) in panels {
-            if bounds.size != lastSize { panel.resize(panel: projection.frontFrame, canvas: bounds) }
-            panel.present(projection.faces[face]!, active: face == pose.front)
+            let plane = projection.faces[face]!
+            if bounds.size != lastSize || panel.card.frame.size != plane.size {
+                let frame = CGRect(origin: projection.frontFrame.origin, size: plane.size)
+                panel.resize(panel: frame, canvas: bounds)
+            }
+            if !moved && !isSettling {
+                if face == pose.front {
+                    panel.fitTerminal(in: plane.size)
+                } else if lastSize.height != bounds.height, panel.session != nil {
+                    let extra = wideMode.preferredExtra(for: face, side: projection.side, window: window)
+                    panel.fitTerminal(in: CGSize(width: projection.side + extra, height: projection.side))
+                }
+            }
+            panel.present(plane, active: face == pose.front)
             panel.showHint(face == pose.front && hoveringHeader && !moved && !isSettling)
         }
+        if lastSize != bounds.size { window?.invalidateCursorRects(for: self) }
         lastSize = bounds.size
         CATransaction.commit()
     }
@@ -207,6 +228,7 @@ final class WorkspaceView: NSView {
     func start() {
         guard previewTimer == nil else { return }
         layoutSubtreeIfNeeded()
+        restoreWidth(animated: false)
         current.launch(command)
         let updates = Timer(timeInterval: 0.1, repeats: true) { [weak self] timer in
             MainActor.assumeIsolated {
@@ -229,8 +251,7 @@ final class WorkspaceView: NSView {
         halo.lightning.stop()
         previewTimer?.invalidate()
         previewTimer = nil
-        timer?.invalidate()
-        timer = nil
+        stopAnimation()
         target = nil
         for panel in panels.values { panel.session?.stopShell() }
     }
@@ -255,7 +276,70 @@ final class WorkspaceView: NSView {
         if let target {
             halo.lightning.stop()
             finish(target)
+        } else if timer != nil && !isDragging {
+            restoreWidth(animated: false)
         }
+    }
+
+    private var preferredExtra: CGFloat {
+        wideMode.preferredExtra(for: pose.front, side: projection.side, window: window)
+    }
+
+    func toggleWideMode() {
+        guard !isDragging, sessionSwitcher == nil, window != nil else { return }
+        prepareForTyping()
+        wideMode.toggle(pose.front, side: projection.side)
+        restoreWidth(animated: true)
+        focus()
+    }
+
+    private func stopAnimation() {
+        timer?.invalidate()
+        timer = nil
+    }
+
+    // Contraction, rotation and expansion are sequential. A keyboard interruption
+    // can commit the destination immediately, without a stale callback firing.
+    private func animate(duration: TimeInterval, step: @escaping (WorkspaceView, Double) -> Void) {
+        stopAnimation()
+        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            step(self, 1)
+            return
+        }
+        let began = CACurrentMediaTime()
+        let animation = Timer(timeInterval: 1.0 / 90.0, repeats: true) { [weak self] timer in
+            MainActor.assumeIsolated {
+                guard let self else { timer.invalidate(); return }
+                let t = min(1, (CACurrentMediaTime() - began) / duration)
+                if t >= 1 { self.stopAnimation() }
+                step(self, t * t * (3 - 2 * t))
+            }
+        }
+        timer = animation
+        RunLoop.main.add(animation, forMode: .common)
+    }
+
+    func restoreWidth(animated: Bool) {
+        changeWidth(to: preferredExtra, animated: animated)
+    }
+
+    private func changeWidth(to extra: CGFloat, animated: Bool,
+                             completion: ((WorkspaceView) -> Void)? = nil) {
+        stopAnimation()
+        let start = wideMode.extra
+        guard let window, extra != start, animated else {
+            if extra != start, let window { wideMode.setExtra(extra, in: window) }
+            render()
+            completion?(self)
+            return
+        }
+        animate(duration: 0.18) { [weak window] space, t in
+            guard let window else { return }
+            space.wideMode.setExtra(start + (extra - start) * t, in: window)
+            space.render()
+            if t >= 1 { completion?(space) }
+        }
+        render()
     }
 
     func toggleSessionSwitcher() {
@@ -265,6 +349,7 @@ final class WorkspaceView: NSView {
         let switcher = SessionSwitcher(workspace: self)
         sessionSwitcher = switcher
         addSubview(switcher)
+        window?.invalidateCursorRects(for: self)
         window?.makeFirstResponder(switcher)
     }
 
@@ -272,6 +357,7 @@ final class WorkspaceView: NSView {
         guard let sessionSwitcher else { return }
         self.sessionSwitcher = nil
         sessionSwitcher.removeFromSuperview()
+        window?.invalidateCursorRects(for: self)
         focus()
     }
 
@@ -288,47 +374,49 @@ final class WorkspaceView: NSView {
         settle(on: (target ?? pose).turned(turn))
     }
 
-    private func finish(_ destination: CubePose) {
-        timer?.invalidate()
-        timer = nil
+    private func finish(_ destination: CubePose, animated: Bool = false) {
+        stopAnimation()
         target = nil
         let previous = pose.front
         pose = destination
         orientation = destination.rotation
         prepareFrontSession()
-        render()
+        restoreWidth(animated: animated)
         focus()
         if previous != pose.front { frontFaceChanged?(pose.front) }
     }
 
     private func settle(on destination: CubePose) {
-        timer?.invalidate()
+        stopAnimation()
+        target = destination
+        if wideMode.extra > 0 {
+            if destination == pose { finish(destination, animated: true); return }
+            changeWidth(to: 0, animated: true) { $0.animateTurn(to: destination) }
+        } else {
+            animateTurn(to: destination)
+        }
+    }
+
+    private func animateTurn(to destination: CubePose) {
         let start = orientation, end = destination.rotation
         let arc = 2 * acos(min(1, abs(simd_dot(start.vector, end.vector))))
         let duration = min(0.30, 0.10 + arc * 0.10)
-        if arc < 0.001 || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
-            finish(destination)
+        if arc < 0.001 {
+            finish(destination, animated: true)
             return
         }
-        let began = CACurrentMediaTime()
-        target = destination
-        let animation = Timer(timeInterval: 1.0 / 90.0, repeats: true) { [weak self] timer in
-            MainActor.assumeIsolated {
-                guard let self else { timer.invalidate(); return }
-                let t = min(1, (CACurrentMediaTime() - began) / duration)
-                if t >= 1 { self.finish(destination); return }
-                self.renderTurn(to: simd_slerp(start, end, t * t * (3 - 2 * t)))
-            }
+        animate(duration: duration) { space, t in
+            if t >= 1 { space.finish(destination, animated: true) }
+            else { space.renderTurn(to: simd_slerp(start, end, t)) }
         }
-        timer = animation
-        RunLoop.main.add(animation, forMode: .common)
     }
 
     func beginDrag(at point: CGPoint) -> Bool {
         guard sessionSwitcher == nil, projection.face(at: point) != nil else { return false }
         prepareForTyping()
-        pressPoint = point
-        lastPoint = point
+        pressPoint = screenPoint(point)
+        lastPoint = pressPoint
+        dragRotation = orientation
         moved = false
         return true
     }
@@ -337,27 +425,46 @@ final class WorkspaceView: NSView {
         hypot(point.x - origin.x, point.y - origin.y) >= 4
     }
 
-    func drag(to point: CGPoint) {
+    // The window origin can move underneath the pointer as a wide face contracts.
+    private func screenPoint(_ point: CGPoint) -> CGPoint {
+        window?.convertPoint(toScreen: convert(point, to: nil)) ?? point
+    }
+
+    func drag(to localPoint: CGPoint) {
+        let point = screenPoint(localPoint)
         guard let start = pressPoint, let last = lastPoint else { return }
         if !moved && !Self.isDrag(from: start, to: point) { return }
         let dx = point.x - last.x, dy = point.y - last.y
         let distance = hypot(dx, dy)
         guard distance > 0 else { return }
-        moved = true
         lastPoint = point
         let angle = distance * .pi / (projection.side * 0.95)
         let delta = simd_quatd(angle: angle, axis: Axis(-dy / distance, dx / distance, 0))
-        renderTurn(to: simd_normalize(delta * orientation))
+        dragRotation = simd_normalize(delta * dragRotation)
+        let contract = !moved && wideMode.extra > 0
+        moved = true
+        if contract {
+            changeWidth(to: 0, animated: true) { space in
+                // Ease into the movement accumulated while the box was closing.
+                let start = space.orientation
+                space.animate(duration: 0.09) { view, t in
+                    view.renderTurn(to: simd_slerp(start, view.dragRotation, t))
+                }
+            }
+        } else if timer == nil {
+            renderTurn(to: dragRotation)
+        }
     }
 
     func endDrag(cancel: Bool = false) {
-        guard let point = pressPoint else { return }
+        guard let pressPoint else { return }
+        let point = window.map { convert($0.convertPoint(fromScreen: pressPoint), from: nil) } ?? pressPoint
         let wasMoved = moved
-        pressPoint = nil
+        self.pressPoint = nil
         lastPoint = nil
         moved = false
         if cancel { settle(on: pose); return }
-        if wasMoved { settle(on: .nearest(to: orientation)); return }
+        if wasMoved { settle(on: .nearest(to: dragRotation)); return }
         if let face = projection.face(at: point), let turn = pose.direction(to: face) {
             rotate(turn)
         } else {

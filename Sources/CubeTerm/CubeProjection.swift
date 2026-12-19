@@ -51,6 +51,7 @@ extension CubePose {
 }
 
 struct ProjectedFace {
+    let size: CGSize
     var center: CGPoint
     var xAxis: CGPoint
     var yAxis: CGPoint
@@ -67,7 +68,7 @@ struct ProjectedFace {
                        y: center.y + (xAxis.y * x + yAxis.y * y) / w)
     }
 
-    func contains(_ point: CGPoint, side: CGFloat) -> Bool {
+    func contains(_ point: CGPoint) -> Bool {
         guard visible else { return false }
         let dx = point.x - center.x, dy = point.y - center.y
         let a = xAxis.x - dx * depthX, b = yAxis.x - dx * depthY
@@ -75,7 +76,7 @@ struct ProjectedFace {
         let det = a * d - b * c
         guard det > 0 else { return false }
         let x = (dx * d - dy * b) / det, y = (dy * a - dx * c) / det
-        return max(abs(x), abs(y)) <= side / 2 + 0.00001
+        return abs(x) <= size.width / 2 + 0.00001 && abs(y) <= size.height / 2 + 0.00001
     }
 
     func transform(modelCenter: CGPoint, anchor: CGPoint) -> CATransform3D {
@@ -101,7 +102,7 @@ struct CubeProjection {
         [-0.5, 0.5].flatMap { (y: Double) in [-0.5, 0.5].map { Axis(x, y, $0) } }
     }
 
-    private static func project(_ v: Axis) -> SIMD2<Double> {
+    private static func project(_ v: Axis, offset: SIMD2<Double> = offset) -> SIMD2<Double> {
         let depth = 0.5 - v.z
         return (SIMD2(v.x, v.y) + offset * depth) / (1 + depth / distance)
     }
@@ -120,27 +121,37 @@ struct CubeProjection {
     let outline: CGPath
     let rimEdges: [RimEdge]
 
-    init(bounds: CGRect, orientation: simd_quatd, labels: CubePose) {
-        haloMargin = min(40, floor(min(bounds.width, bounds.height) * 0.046))
-        let width = max(1, bounds.width - 2 * haloMargin)
+    init(bounds: CGRect, orientation: simd_quatd, labels: CubePose, extraWidth: CGFloat = 0) {
+        let baseWidth = bounds.width - extraWidth
+        haloMargin = min(40, floor(min(baseWidth, bounds.height) * 0.046))
+        let width = max(1, baseWidth - 2 * haloMargin)
         let height = max(1, bounds.height - 2 * haloMargin)
         let rest = Self.restingExtent
         let side = max(1, floor(min(width / rest.width, height / rest.height)))
         self.side = side
-        frontFrame = CGRect(x: round(bounds.midX - (rest.midX + 0.5) * side),
-                            y: round(bounds.midY - (rest.midY + 0.5) * side), width: side, height: side)
+        let wide = side + extraWidth
+        let front = CGRect(x: round(bounds.midX - extraWidth / 2 - (rest.midX + 0.5) * side),
+                           y: round(bounds.midY - (rest.midY + 0.5) * side), width: wide, height: side)
+        frontFrame = front
         let extent = Self.extent(orientation)
         let scale = min(side, width / extent.width, height / extent.height)
-        let origin = CGPoint(x: frontFrame.midX + side * rest.midX - scale * extent.midX,
-                             y: frontFrame.midY + side * rest.midY - scale * extent.midY)
+        let origin = CGPoint(x: front.midX + side * rest.midX - scale * extent.midX,
+                             y: front.midY + side * rest.midY - scale * extent.midY)
+
+        // The box widens only at rest. Shift the camera with its right edge so the
+        // receding side keeps the same depth, even on an ultrawide display.
+        let offset = Self.offset + SIMD2(extraWidth / (2 * side * Self.distance), 0)
 
         faces = Dictionary(uniqueKeysWithValues: Face.allCases.map { face in
-            let center = orientation.act(face.normal * 0.5)
-            let uv = Self.project(center)
+            let normal = orientation.act(face.normal)
+            let lateral = face == labels.right || face == labels.right.opposite
+            let size = CGSize(width: lateral ? side : wide, height: side)
+            let center = normal * (lateral ? wide / side : 1) * 0.5
+            let uv = Self.project(center, offset: offset)
             let w = 1 + (0.5 - center.z) / Self.distance
             func tangent(_ axis: Axis) -> (CGPoint, Double) {
                 let v = orientation.act(axis)
-                let derivative = (SIMD2(v.x, v.y) - Self.offset * v.z + uv * (v.z / Self.distance)) / w
+                let derivative = (SIMD2(v.x, v.y) - offset * v.z + uv * (v.z / Self.distance)) / w
                 return (CGPoint(x: derivative.x * scale / side, y: derivative.y * scale / side),
                         -v.z / (Self.distance * w * side))
             }
@@ -149,16 +160,16 @@ struct CubeProjection {
             let grain = CubePose().axes(for: face).0
             let angle = atan2(simd_dot(grain, y), simd_dot(grain, x))
             let (dx, wx) = tangent(x), (dy, wy) = tangent(y)
-            return (face, ProjectedFace(center: CGPoint(x: origin.x + uv.x * scale, y: origin.y + uv.y * scale),
+            return (face, ProjectedFace(size: size, center: CGPoint(x: origin.x + uv.x * scale, y: origin.y + uv.y * scale),
                                         xAxis: dx, yAxis: dy, depthX: wx, depthY: wy,
-                                        normal: 2 * center, materialAngle: angle))
+                                        normal: normal, materialAngle: angle))
         })
-        (outline, rimEdges) = Self.roundedRim(faces, labels: labels, side: side, radius: min(26, scale * 0.034))
+        (outline, rimEdges) = Self.roundedRim(faces, labels: labels, radius: min(26, scale * 0.034))
     }
 
     func face(at point: CGPoint) -> Face? {
         guard outline.contains(point) else { return nil }
-        return Face.allCases.first { faces[$0]!.contains(point, side: side) }
+        return Face.allCases.first { faces[$0]!.contains(point) }
     }
 
     // A rim edge has one visible face and one hidden neighbor. Trace clockwise
@@ -170,17 +181,17 @@ struct CubeProjection {
 
     // Clip the entire solid once. Rounding six separate cards cuts holes where they meet.
     private static func roundedRim(_ faces: [Face: ProjectedFace], labels: CubePose,
-                                   side: CGFloat, radius: CGFloat) -> (CGPath, [RimEdge]) {
+                                   radius: CGFloat) -> (CGPath, [RimEdge]) {
         let visible = Set(Face.allCases.filter { faces[$0]!.visible }.map(\.normal))
-        let h = side / 2
         // Chain edges by their original 3D corners, even when two project almost on top of each other.
         var links: [Axis: (next: Axis, vertex: CGPoint, edge: RimEdge)] = [:]
         for (index, face) in Face.allCases.enumerated() where visible.contains(face.normal) {
             let plane = faces[face]!
+            let w = plane.size.width / 2, h = plane.size.height / 2
             let (x, y) = labels.axes(for: face)
             let keys = [face.normal - x - y, face.normal - x + y, face.normal + x + y, face.normal + x - y]
-            let corners = [plane.point(x: -h, y: -h), plane.point(x: -h, y: h),
-                           plane.point(x: h, y: h), plane.point(x: h, y: -h)]
+            let corners = [plane.point(x: -w, y: -h), plane.point(x: -w, y: h),
+                           plane.point(x: w, y: h), plane.point(x: w, y: -h)]
             for (i, neighbor) in [-x, y, x, -y].enumerated() where !visible.contains(neighbor) {
                 let j = (i + 1) % 4
                 let a = corners[i], b = corners[j]

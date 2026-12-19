@@ -40,6 +40,19 @@ enum CubeSkin: String, CaseIterable {
         }
         return surface.context.makeImage()
     }
+
+    // The resin can grow to fill a rectangle. The individual pips stay round.
+    static let dieBody: CGImage? = {
+        guard let surface = SkinSurface(pixels: 1152) else { return nil }
+        surface.die([])
+        return surface.context.makeImage()
+    }()
+
+    static let singlePip: CGImage? = {
+        guard let surface = SkinSurface(pixels: 900, transparent: true) else { return nil }
+        surface.pip(x: 450, y: 450)
+        return surface.context.makeImage()?.cropping(to: CGRect(x: 365, y: 365, width: 170, height: 170))
+    }()
 }
 
 enum Tile: Int, CaseIterable {
@@ -79,9 +92,10 @@ private struct SkinSurface {
     private let rgb = CGColorSpace(name: CGColorSpace.sRGB)!
     private let bounds = CGRect(x: 0, y: 0, width: 900, height: 900)
 
-    init?(pixels: Int) {
+    init?(pixels: Int, transparent: Bool = false) {
+        let alpha: CGImageAlphaInfo = transparent ? .premultipliedLast : .noneSkipLast
         guard let context = CGContext(data: nil, width: pixels, height: pixels, bitsPerComponent: 8,
-                                      bytesPerRow: 0, space: rgb, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)
+                                      bytesPerRow: 0, space: rgb, bitmapInfo: alpha.rawValue)
         else { return nil }
         self.context = context
         context.scaleBy(x: CGFloat(pixels) / 900, y: CGFloat(pixels) / 900)
@@ -149,12 +163,16 @@ private struct SkinSurface {
         for index in pips {
             let x = CGFloat(index % 3 - 1) * 261 + 450
             let y = CGFloat(1 - index / 3) * 261 + 450
-            let rim = CGRect(x: x - 85, y: y - 85, width: 170, height: 170)
-            surface(rim, radius: 85, colors: [color(0x555c65), color(0xbfc4cc), color(0xffffff)])
-            let inlay = rim.insetBy(dx: 6, dy: 6)
-            surface(inlay, radius: 79, colors: [color(0x000000), color(0x040507),
-                                               color(0x11141a), color(0x252830)], diagonal: true)
-            light(at: CGPoint(x: x + 20, y: y - 32), radius: 54, color: color(0xe4ebff, 0.08))
+            pip(x: x, y: y)
         }
+    }
+
+    func pip(x: CGFloat, y: CGFloat) {
+        let rim = CGRect(x: x - 85, y: y - 85, width: 170, height: 170)
+        surface(rim, radius: 85, colors: [color(0x555c65), color(0xbfc4cc), color(0xffffff)])
+        let inlay = rim.insetBy(dx: 6, dy: 6)
+        surface(inlay, radius: 79, colors: [color(0x000000), color(0x040507),
+                                           color(0x11141a), color(0x252830)], diagonal: true)
+        light(at: CGPoint(x: x + 20, y: y - 32), radius: 54, color: color(0xe4ebff, 0.08))
     }
 }
