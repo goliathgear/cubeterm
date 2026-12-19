@@ -14,7 +14,9 @@ Once opened, sessions keep running in the background. Returning to a face brings
 
 In **CubeTerm → Settings…** (Command-comma), click a skin to preview it on the whole cube. **Obsidian** is the default black relief with an emerald glow. **Puzzle Cube** has a scrambled grid of colored tiles. **Dice** has a polished white finish and recessed black pips, with opposite faces adding up to seven.
 
-Choose **Photo Cube → Edit Photos…** to put a different picture on each face. Pick a face and click **Choose Photo…** or drop an image file onto the preview. Drag the photo or use the arrow keys to position it. **Zoom** adjusts the square crop from 100% to 400%. **Reset** recenters the image at 100%, and **Remove** returns that face to magenta Obsidian. Click **Done**, then **Save** in Settings.
+Choose **Photo Cube → Edit Photos…** to add pictures. Pick a face and click **Choose Photo…** or drop an image file onto the preview. Drag the photo or use the arrow keys to position it. **Zoom** adjusts the square crop from 100% to 400%. **Reset** recenters the image at 100%, and **Remove** returns that face to magenta Obsidian.
+
+For one picture on the whole cube, frame it once and click **Apply to All Faces**. This copies the photo and crop to all six faces. You can undo that step before your next edit or adjust any face independently. Click **Done**, then **Save** in Settings.
 
 CubeTerm keeps a local copy of each photo, up to 2,048 pixels on its longest side, along with its crop. You can move the original file or switch skins without losing your framing. Editing a face leaves its terminal session alone, even if you haven’t opened it yet.
 

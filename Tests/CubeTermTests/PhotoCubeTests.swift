@@ -149,6 +149,53 @@ final class PhotoCubeTests: XCTestCase {
         XCTAssertTrue(store.load().isEmpty)
     }
 
+    func testApplyToAllCopiesSelectedCropSupportsUndoAndKeepsFacesIndependent() async throws {
+        _ = NSApplication.shared
+        let suite = "CubeTermTests." + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let space = WorkspaceView(frame: CGRect(x: 0, y: 0, width: 720, height: 640),
+                                  defaults: defaults, photoStore: store)
+        space.setSkin(.photo)
+        var photo = try CubePhoto(importing: fixture())
+        let other = photo
+        photo.crop.setZoom(2, in: photo.size)
+        photo.crop.move(by: CGSize(width: 0.5, height: 0), in: photo.size)
+        let original: [Face: CubePhoto] = [.top: photo, .left: other]
+        space.previewPhotos(original)
+        try space.savePhotoPreview()
+        let panel = SettingsPanel(updates: UpdateManager(defaults: defaults))
+        defer { panel.close() }
+        panel.show(for: space)
+        try click("Edit Photos…", in: panel)
+        let editor = try XCTUnwrap(panel.attachedSheet as? PhotoEditor)
+        let buttons = try XCTUnwrap(editor.contentView).subviews.compactMap { $0 as? NSButton }
+        let apply = try XCTUnwrap(buttons.first { $0.title == "Apply to All Faces" })
+        XCTAssertFalse(apply.isEnabled)
+        try click("Top", in: editor)
+        try click("Apply to All Faces", in: editor)
+        XCTAssertTrue(Face.allCases.allSatisfy { space.photos[$0] == photo })
+        XCTAssertTrue(space.panels.values.allSatisfy { $0.texture?.width == 100 })
+        XCTAssertEqual(space.panels.values.compactMap(\.session).count, 1)
+        XCTAssertEqual(store.load().count, 2)
+        try click("Undo Apply to All", in: editor)
+        XCTAssertEqual(space.photos, original)
+
+        try click("Apply to All Faces", in: editor)
+        try click("Right", in: editor)
+        try click("Reset", in: editor)
+        XCTAssertEqual(apply.title, "Apply to All Faces")
+        try click("Done", in: editor)
+        try await waitUntil { panel.attachedSheet == nil }
+        try click("Save", in: panel)
+        let saved = store.load()
+        let image = try XCTUnwrap(saved[.top]?.image)
+        for face in Face.allCases {
+            XCTAssertTrue(saved[face]?.image === image)
+            XCTAssertEqual(saved[face]?.crop, face == .right ? other.crop : photo.crop)
+        }
+    }
+
     func testFailedSaveKeepsTheDraftAndAllowsCancel() throws {
         _ = NSApplication.shared
         let suite = "CubeTermTests." + UUID().uuidString

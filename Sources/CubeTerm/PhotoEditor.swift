@@ -11,6 +11,8 @@ final class PhotoEditor: NSPanel {
     private let canvas = PhotoCanvas(frame: NSRect(x: 176, y: 120, width: 350, height: 350))
     private let instructions = NSTextField(labelWithString: "")
     private let count = NSTextField(labelWithString: "")
+    private let applyAll = NSButton(title: "Apply to All Faces", target: nil, action: nil)
+    private var beforeApply: [Face: CubePhoto]?
     private let choose = NSButton(title: "Choose Photo…", target: nil, action: nil)
     private let remove = NSButton(title: "Remove", target: nil, action: nil)
     private let zoom = NSSlider(value: 1, minValue: PhotoCrop.zoomRange.lowerBound,
@@ -30,9 +32,8 @@ final class PhotoEditor: NSPanel {
         title = "Photo Cube"
         let heading = NSTextField(labelWithString: title)
         heading.font = .systemFont(ofSize: 19, weight: .semibold)
-        heading.frame = NSRect(x: 22, y: 505, width: 300, height: 27)
-        count.frame = NSRect(x: 360, y: 509, width: 166, height: 19)
-        count.alignment = .right
+        heading.frame = NSRect(x: 22, y: 505, width: 116, height: 27)
+        count.frame = NSRect(x: 146, y: 509, width: 166, height: 19)
         count.font = .monospacedDigitSystemFont(ofSize: 12, weight: .medium)
         count.textColor = .secondaryLabelColor
         instructions.frame = NSRect(x: 22, y: 483, width: 508, height: 20)
@@ -71,6 +72,7 @@ final class PhotoEditor: NSPanel {
             control.action = action
             contentView?.addSubview(control)
         }
+        button(applyAll, #selector(toggleApplyAll), x: 372, y: 503, width: 160)
         button(reset, #selector(resetCrop), x: 454, y: 76, width: 78)
         button(choose, #selector(pickPhoto), x: 16, width: 148)
         button(remove, #selector(removePhoto), x: 168, width: 92)
@@ -107,6 +109,21 @@ final class PhotoEditor: NSPanel {
         zoom.doubleValue = Double(photo?.crop.zoom ?? 1)
         percent.stringValue = "\(Int((zoom.doubleValue * 100).rounded()))%"
         reset.isEnabled = !loading && photo != nil && photo?.crop != PhotoCrop()
+        applyAll.title = beforeApply == nil ? "Apply to All Faces" : "Undo Apply to All"
+        applyAll.isEnabled = !loading && photo != nil &&
+            (beforeApply != nil || Face.allCases.contains { workspace.photos[$0] != photo })
+    }
+
+    @objc private func toggleApplyAll() {
+        guard !loading, let photo = workspace.photos[face] else { return }
+        if let previous = beforeApply {
+            workspace.previewPhotos(previous)
+            beforeApply = nil
+        } else {
+            beforeApply = workspace.photos
+            workspace.previewPhotos(Dictionary(uniqueKeysWithValues: Face.allCases.map { ($0, photo) }))
+        }
+        refresh()
     }
 
     @objc private func selectFace(_ sender: PhotoFaceButton) {
@@ -146,6 +163,7 @@ final class PhotoEditor: NSPanel {
     }
 
     private func replace(_ photo: CubePhoto?, cropOnly: Bool = false) {
+        beforeApply = nil
         var photos = workspace.photos
         photos[face] = photo
         workspace.previewPhotos(photos)

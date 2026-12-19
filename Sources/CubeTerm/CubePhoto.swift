@@ -71,16 +71,14 @@ struct CubePhoto: Equatable {
         // Encode only the oriented pixels. Never copy a source path, GPS or other EXIF fields.
         CGImageDestinationAddImage(output, image, [kCGImageDestinationLossyCompressionQuality: 0.95] as CFDictionary)
         guard CGImageDestinationFinalize(output) else { throw ImportError.unreadable }
-        try self.init(data: bytes as Data, crop: PhotoCrop())
+        try self.init(data: bytes as Data)
     }
 
-    fileprivate init(data: Data, crop: PhotoCrop) throws {
+    fileprivate init(data: Data) throws {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil),
               let image = Self.thumbnail(source) else { throw ImportError.unreadable }
         self.image = image
         self.data = data
-        self.crop = crop
-        self.crop.setZoom(crop.zoom, in: size)
     }
 }
 
@@ -100,9 +98,15 @@ struct PhotoStore {
         guard let data = try? Data(contentsOf: url),
               let records = try? PropertyListDecoder().decode([String: Record].self, from: data) else { return [:] }
         var photos: [Face: CubePhoto] = [:]
+        // Faces can share one decoded image while keeping independent crops.
+        var decoded: [Data: CubePhoto] = [:]
         for face in Face.allCases {
-            guard let record = records[face.rawValue] else { continue }
-            photos[face] = try? CubePhoto(data: record.data, crop: record.crop)
+            guard let record = records[face.rawValue],
+                  var photo = decoded[record.data] ?? (try? CubePhoto(data: record.data)) else { continue }
+            decoded[record.data] = photo
+            photo.crop = record.crop
+            photo.crop.setZoom(record.crop.zoom, in: photo.size)
+            photos[face] = photo
         }
         return photos
     }
