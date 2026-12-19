@@ -30,7 +30,7 @@ enum CubeSkin: String, CaseIterable {
     // Rasterize once when the surface changes. Rotation only transforms the resulting layer.
     @MainActor
     func texture(for face: Face, pixels: Int = 1152) -> CGImage? {
-        if self == .photo { return FaceMaterial.magenta }
+        if self == .photo { return CubePhoto.samples[face]?.image ?? FaceMaterial.magenta }
         if self == .obsidian { return FaceMaterial.image }
         guard let surface = SkinSurface(pixels: pixels) else { return nil }
         switch self {

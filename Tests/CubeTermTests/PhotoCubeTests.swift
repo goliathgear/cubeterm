@@ -60,13 +60,70 @@ final class PhotoCubeTests: XCTestCase {
         records[Face.front.rawValue]?["data"] = Data([0])
         try PropertyListSerialization.data(fromPropertyList: records, format: .binary, options: 0).write(to: store.url)
         let loaded = store.load()
-        XCTAssertNil(loaded[.front])
+        XCTAssertEqual(loaded[.front], CubePhoto.samples[.front])
         let crop = try XCTUnwrap(loaded[.bottom]?.cropped)
         let center = try XCTUnwrap(NSBitmapImageRep(cgImage: crop).colorAt(x: 512, y: 512)?.usingColorSpace(.sRGB))
         XCTAssertGreaterThan(center.blueComponent, 0.9)
         XCTAssertLessThan(center.redComponent, 0.1)
         try Data([0]).write(to: store.url)
-        XCTAssertTrue(store.load().isEmpty)
+        XCTAssertEqual(store.load(), CubePhoto.samples)
+    }
+
+    func testBundledSamplesMatchWebsiteAndAllowIndependentCrops() throws {
+        let sheet = try XCTUnwrap(Bundle.module.url(forResource: "photo-cube", withExtension: "jpg"))
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent()
+        XCTAssertEqual(try Data(contentsOf: sheet), try Data(contentsOf: root.appending(path: "docs/assets/photo-cube.jpg")))
+        var photos = store.load()
+        XCTAssertEqual(photos.count, 6)
+        for face in Face.allCases {
+            let sample = try XCTUnwrap(photos[face])
+            XCTAssertEqual(sample.sample, face)
+            XCTAssertEqual(sample.size, CGSize(width: 512, height: 512))
+            XCTAssertTrue(CubeSkin.photo.texture(for: face) === sample.image)
+        }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: store.url.path))
+        let folder = directory
+        addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
+        var mountain = try XCTUnwrap(photos[.front])
+        mountain.crop.setZoom(2, in: mountain.size)
+        photos[.right] = mountain
+        photos[.bottom] = nil
+        try store.save(photos)
+        XCTAssertEqual(store.load(), photos)
+        XCTAssertLessThan(try Data(contentsOf: store.url).count, 1024)
+        try store.save(CubePhoto.samples)
+        XCTAssertEqual(store.load(), CubePhoto.samples)
+    }
+
+    func testVersion060CustomPhotoWinsAndUnassignedFacesGainSamples() throws {
+        let url = try fixture()
+        var crop = PhotoCrop()
+        crop.setZoom(2, in: CGSize(width: 400, height: 200))
+        struct OldRecord: Codable {
+            let data: Data
+            let crop: PhotoCrop
+        }
+        let legacy = ["Right": OldRecord(data: try Data(contentsOf: url), crop: crop)]
+        let bytes = try PropertyListEncoder().encode(legacy)
+        try FileManager.default.createDirectory(at: store.url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try bytes.write(to: store.url)
+        let loaded = store.load()
+        XCTAssertEqual(loaded.count, 6)
+        XCTAssertNil(loaded[.right]?.sample)
+        XCTAssertEqual(loaded[.right]?.crop, crop)
+        XCTAssertEqual(loaded[.right]?.cropped?.width, 100)
+        for face in Face.allCases where face != .right {
+            XCTAssertEqual(loaded[face], CubePhoto.samples[face])
+        }
+        XCTAssertEqual(try Data(contentsOf: store.url), bytes)
+        var edited = loaded
+        edited[.top] = loaded[.front]
+        edited[.bottom] = nil
+        try store.save(edited)
+        let compatible = try PropertyListDecoder().decode([String: OldRecord].self, from: Data(contentsOf: store.url))
+        XCTAssertEqual(compatible["Right"]?.data, legacy["Right"]?.data)
+        XCTAssertEqual(compatible["Right"]?.crop, crop)
     }
 
     private func click(_ title: String, in window: NSWindow) throws {
@@ -82,7 +139,7 @@ final class PhotoCubeTests: XCTestCase {
         XCTAssertTrue(condition())
     }
 
-    func testEditDormantFaceSaveReopenRemoveAndCancel() async throws {
+    func testEditDormantFaceSaveReopenRestoreAndCancel() async throws {
         _ = NSApplication.shared
         let suite = "CubeTermTests." + UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
@@ -95,13 +152,15 @@ final class PhotoCubeTests: XCTestCase {
         panel.show(for: space)
         try click("Photo Cube", in: panel)
         let empty = try XCTUnwrap(FaceMaterial.magenta)
-        XCTAssertTrue(space.panels.values.allSatisfy { $0.texture === empty })
+        XCTAssertEqual(space.photos, CubePhoto.samples)
+        let front = try XCTUnwrap(space.panels[.front]?.texture)
+        XCTAssertFalse(front === empty)
         try click("Edit Photos…", in: panel)
         let editor = try XCTUnwrap(panel.attachedSheet as? PhotoEditor)
         XCTAssertEqual(editor.face, .front)
         try click("Right", in: editor)
         editor.importPhoto(try fixture())
-        try await waitUntil { space.photos[.right] != nil }
+        try await waitUntil { space.photos[.right]?.sample == nil }
         let views = try XCTUnwrap(editor.contentView).subviews
         let slider = try XCTUnwrap(views.compactMap { $0 as? NSSlider }.first)
         slider.doubleValue = 2
@@ -116,12 +175,12 @@ final class PhotoCubeTests: XCTestCase {
         canvas.mouseUp(with: try pointer(.leftMouseUp, x: 220 + canvas.bounds.width / 2))
         XCTAssertEqual(space.panels[.right]?.texture?.width, 100)
         XCTAssertEqual(space.photos[.right]?.crop.rect(in: CGSize(width: 400, height: 200)).minX, 100)
-        XCTAssertTrue(space.panels[.front]?.texture === empty)
+        XCTAssertTrue(space.panels[.front]?.texture === front)
         XCTAssertTrue(space.current === shell)
         XCTAssertEqual(space.panels.values.compactMap(\.session).count, 1)
         try click("Done", in: editor)
         try await waitUntil { panel.attachedSheet == nil }
-        XCTAssertTrue(store.load().isEmpty)
+        XCTAssertEqual(store.load(), CubePhoto.samples)
         try click("Save", in: panel)
 
         let restored = WorkspaceView(frame: frame, defaults: defaults, photoStore: store)
@@ -134,8 +193,12 @@ final class PhotoCubeTests: XCTestCase {
         try click("Right", in: second)
         try click("Reset", in: second)
         XCTAssertEqual(restored.panels[.right]?.texture?.width, 200)
-        try click("Remove", in: second)
+        try click("Restore Sample", in: second)
+        XCTAssertEqual(restored.photos, CubePhoto.samples)
+        try click("Use Obsidian", in: second)
         XCTAssertTrue(restored.panels[.right]?.texture === empty)
+        try click("Restore Sample", in: second)
+        XCTAssertEqual(restored.photos[.right], CubePhoto.samples[.right])
         try click("Cancel", in: second)
         try await waitUntil { panel.attachedSheet == nil }
         XCTAssertEqual(restored.panels[.right]?.texture?.width, 100)
@@ -211,7 +274,7 @@ final class PhotoCubeTests: XCTestCase {
         XCTAssertThrowsError(try space.savePhotoPreview())
         XCTAssertEqual(space.photos[.back], photo)
         space.restoreSavedSkin()
-        XCTAssertTrue(space.photos.isEmpty)
-        XCTAssertTrue(space.panels[.back]?.texture === FaceMaterial.magenta)
+        XCTAssertEqual(space.photos, CubePhoto.samples)
+        XCTAssertEqual(space.panels[.back]?.texture?.width, CubePhoto.samples[.back]?.image.width)
     }
 }

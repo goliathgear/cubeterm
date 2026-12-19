@@ -15,7 +15,7 @@ let package = Package(
         ),
         .executableTarget(
             name: "CubeTerm", dependencies: ["SwiftTerm", "Sparkle"],
-            resources: [.copy("Resources/Obsidian.png")],
+            resources: [.copy("Resources/Obsidian.png"), .copy("Resources/photo-cube.jpg")],
             linkerSettings: [.unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks"])]
         ),
         .testTarget(name: "CubeTermTests", dependencies: ["CubeTerm"])

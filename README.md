@@ -14,7 +14,9 @@ Once opened, sessions keep running in the background. Returning to a face brings
 
 In **CubeTerm → Settings…** (Command-comma), click a skin to preview it on the whole cube. **Obsidian** is the default black relief with an emerald glow. **Puzzle Cube** has a scrambled grid of colored tiles. **Dice** has a polished white finish and recessed black pips, with opposite faces adding up to seven.
 
-Choose **Photo Cube → Edit Photos…** to add pictures. Pick a face and click **Choose Photo…** or drop an image file onto the preview. Drag the photo or use the arrow keys to position it. **Zoom** adjusts the square crop from 100% to 400%. **Reset** recenters the image at 100%, and **Remove** returns that face to magenta Obsidian.
+Choose **Photo Cube → Edit Photos…** to customize the [six landscapes in the interactive preview](https://goliathgear.github.io/cubeterm/#photo-cube). Pick a face and click **Choose Photo…** or drop an image file onto the preview. Drag the photo or use the arrow keys to position it. **Zoom** adjusts the square crop from 100% to 400%, and **Reset** recenters it at 100%.
+
+**Restore Sample** brings back that face’s original landscape. With its sample selected, choose **Use Obsidian** for a magenta texture instead. These defaults are in the source build. In version 0.6.0, unassigned faces use magenta Obsidian.
 
 For one picture on the whole cube, frame it once and click **Apply to All Faces**. This copies the photo and crop to all six faces. You can undo that step before your next edit or adjust any face independently. Click **Done**, then **Save** in Settings.
 

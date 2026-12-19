@@ -10,11 +10,11 @@ final class PhotoEditor: NSPanel {
     private var buttons: [Face: PhotoFaceButton] = [:]
     private let canvas = PhotoCanvas(frame: NSRect(x: 176, y: 120, width: 350, height: 350))
     private let instructions = NSTextField(labelWithString: "")
-    private let count = NSTextField(labelWithString: "")
+    private let sourceLabel = NSTextField(labelWithString: "")
     private let applyAll = NSButton(title: "Apply to All Faces", target: nil, action: nil)
     private var beforeApply: [Face: CubePhoto]?
     private let choose = NSButton(title: "Choose Photo…", target: nil, action: nil)
-    private let remove = NSButton(title: "Remove", target: nil, action: nil)
+    private let restore = NSButton(title: "Restore Sample", target: nil, action: nil)
     private let zoom = NSSlider(value: 1, minValue: PhotoCrop.zoomRange.lowerBound,
                                 maxValue: PhotoCrop.zoomRange.upperBound, target: nil, action: nil)
     private let percent = NSTextField(labelWithString: "")
@@ -33,12 +33,12 @@ final class PhotoEditor: NSPanel {
         let heading = NSTextField(labelWithString: title)
         heading.font = .systemFont(ofSize: 19, weight: .semibold)
         heading.frame = NSRect(x: 22, y: 505, width: 116, height: 27)
-        count.frame = NSRect(x: 146, y: 509, width: 166, height: 19)
-        count.font = .monospacedDigitSystemFont(ofSize: 12, weight: .medium)
-        count.textColor = .secondaryLabelColor
+        sourceLabel.frame = NSRect(x: 146, y: 509, width: 210, height: 19)
+        sourceLabel.font = .systemFont(ofSize: 12, weight: .medium)
+        sourceLabel.textColor = .secondaryLabelColor
         instructions.frame = NSRect(x: 22, y: 483, width: 508, height: 20)
         instructions.textColor = .secondaryLabelColor
-        for view in [heading, count, instructions, canvas] { contentView?.addSubview(view) }
+        for view in [heading, sourceLabel, instructions, canvas] { contentView?.addSubview(view) }
 
         for (index, side) in Face.allCases.enumerated() {
             let button = PhotoFaceButton(face: side, frame: NSRect(x: 22, y: 420 - index * 60, width: 138, height: 50))
@@ -75,7 +75,7 @@ final class PhotoEditor: NSPanel {
         button(applyAll, #selector(toggleApplyAll), x: 372, y: 503, width: 160)
         button(reset, #selector(resetCrop), x: 454, y: 76, width: 78)
         button(choose, #selector(pickPhoto), x: 16, width: 148)
-        button(remove, #selector(removePhoto), x: 168, width: 92)
+        button(restore, #selector(toggleSample), x: 168, width: 148)
         let cancel = NSButton(title: "Cancel", target: nil, action: nil)
         cancel.keyEquivalent = "\u{1b}"
         button(cancel, #selector(cancelEditing), x: 343, width: 90)
@@ -92,16 +92,19 @@ final class PhotoEditor: NSPanel {
             button.isEnabled = !loading
             button.display(photos[side])
         }
-        count.stringValue = "\(photos.count) of \(Face.allCases.count) faces"
-        instructions.stringValue = loading ? "Opening photo…" : photo == nil
-            ? "Choose a photo or drop it on the preview. Empty faces use magenta Obsidian."
-            : "Drag the photo to position it. Zoom in for a closer crop."
+        let custom = photo != nil && photo?.sample == nil
+        let source = photo == nil ? "Magenta Obsidian" : custom ? "Your photo" : "Sample"
+        sourceLabel.stringValue = "\(face.rawValue) · \(source)"
+        instructions.stringValue = loading ? "Opening photo…" : custom
+            ? "Drag the photo to position it. Zoom in for a closer crop."
+            : "Choose your own photo or drop it on the preview to replace this face."
         refreshCrop(photo)
-        choose.title = photo == nil ? "Choose Photo…" : "Replace Photo…"
+        choose.title = custom ? "Replace Photo…" : "Choose Photo…"
         choose.isEnabled = !loading
         done.isEnabled = !loading
-        remove.isEnabled = !loading && photo != nil
-        zoom.isEnabled = remove.isEnabled
+        restore.title = photo?.sample == face ? "Use Obsidian" : "Restore Sample"
+        restore.isEnabled = !loading && CubePhoto.samples[face] != nil
+        zoom.isEnabled = !loading && photo != nil
     }
 
     private func refreshCrop(_ photo: CubePhoto?) {
@@ -185,7 +188,9 @@ final class PhotoEditor: NSPanel {
 
     @objc private func changeZoom() { editCrop { $0.setZoom(zoom.doubleValue, in: $1) } }
     @objc private func resetCrop() { editCrop { crop, _ in crop = PhotoCrop() } }
-    @objc private func removePhoto() { replace(nil) }
+    @objc private func toggleSample() {
+        replace(workspace.photos[face]?.sample == face ? nil : CubePhoto.samples[face])
+    }
     @objc private func finishEditing() { sheetParent?.endSheet(self, returnCode: .OK) }
     @objc func cancelEditing() {
         loading = false

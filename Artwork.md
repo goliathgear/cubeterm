@@ -1,3 +1,7 @@
+# Photo Cube
+
+The website and native app share the same [landscape sheet](docs/assets/photo-cube.jpg). The built-in image generation tool created the six square scenes in a 3 × 2 grid. From left to right, the first row shows alpenglow over a lake, a wave on volcanic sand, and misty pines. The second shows desert dunes, an aurora, and lavender fields. The app bundles a copy in its resources so the photos work offline.
+
 # Obsidian surface
 
 The built-in image generation tool created [the shared face texture](Sources/CubeTerm/Resources/Obsidian.png) from a reference photo of a green cube lamp and the prompt below. The application adds the changing light, terminal output and geometry in Core Animation.

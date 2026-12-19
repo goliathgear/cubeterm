@@ -36,14 +36,39 @@ struct PhotoCrop: Codable, Equatable {
 }
 
 struct CubePhoto: Equatable {
+    // Same two rows as the website's photo picker, from left to right.
+    static let samples: [Face: CubePhoto] = {
+        guard let url = Bundle.module.url(forResource: "photo-cube", withExtension: "jpg"),
+              let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+              let sheet = thumbnail(source) else { return [:] }
+        let side = sheet.width / 3
+        guard side > 0, sheet.height == 2 * side else { return [:] }
+        var photos: [Face: CubePhoto] = [:]
+        let order: [Face] = [.front, .right, .back, .left, .top, .bottom]
+        for (index, face) in order.enumerated() {
+            let tile = CGRect(x: index % 3 * side, y: index / 3 * side, width: side, height: side)
+            if let image = sheet.cropping(to: tile) {
+                photos[face] = CubePhoto(image: image, sample: face)
+            }
+        }
+        return photos
+    }()
+
     let image: CGImage
-    fileprivate let data: Data
+    let sample: Face?
+    fileprivate let data: Data?
     var crop = PhotoCrop()
     var size: CGSize { CGSize(width: image.width, height: image.height) }
     var cropped: CGImage? { image.cropping(to: crop.rect(in: size)) }
 
     static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.image === rhs.image && lhs.crop == rhs.crop
+    }
+
+    private init(image: CGImage, sample: Face) {
+        self.image = image
+        self.sample = sample
+        data = nil
     }
 
     enum ImportError: LocalizedError {
@@ -79,13 +104,17 @@ struct CubePhoto: Equatable {
               let image = Self.thumbnail(source) else { throw ImportError.unreadable }
         self.image = image
         self.data = data
+        sample = nil
     }
 }
 
 /// One atomic write commits all six crops. The settings draft never touches the user's originals.
 struct PhotoStore {
     private struct Record: Codable {
+        // Retain 0.6.0's required data key so older builds still load custom photos.
+        // Empty data names a sample or, without a sample, explicit magenta Obsidian.
         let data: Data
+        let sample: String?
         let crop: PhotoCrop
     }
 
@@ -96,14 +125,26 @@ struct PhotoStore {
 
     func load() -> [Face: CubePhoto] {
         guard let data = try? Data(contentsOf: url),
-              let records = try? PropertyListDecoder().decode([String: Record].self, from: data) else { return [:] }
-        var photos: [Face: CubePhoto] = [:]
+              let records = try? PropertyListDecoder().decode([String: Record].self, from: data)
+        else { return CubePhoto.samples }
+        var photos = CubePhoto.samples
         // Faces can share one decoded image while keeping independent crops.
         var decoded: [Data: CubePhoto] = [:]
         for face in Face.allCases {
-            guard let record = records[face.rawValue],
-                  var photo = decoded[record.data] ?? (try? CubePhoto(data: record.data)) else { continue }
-            decoded[record.data] = photo
+            guard let record = records[face.rawValue] else { continue }
+            var photo: CubePhoto
+            let bytes = record.data
+            if !bytes.isEmpty {
+                guard let custom = decoded[bytes] ?? (try? CubePhoto(data: bytes)) else { continue }
+                decoded[bytes] = custom
+                photo = custom
+            } else if let name = record.sample {
+                guard let side = Face(rawValue: name), let sample = CubePhoto.samples[side] else { continue }
+                photo = sample
+            } else {
+                photos[face] = nil
+                continue
+            }
             photo.crop = record.crop
             photo.crop.setZoom(record.crop.zoom, in: photo.size)
             photos[face] = photo
@@ -112,9 +153,12 @@ struct PhotoStore {
     }
 
     func save(_ photos: [Face: CubePhoto]) throws {
-        let records = Dictionary(uniqueKeysWithValues: photos.map { face, photo in
-            (face.rawValue, Record(data: photo.data, crop: photo.crop))
-        })
+        var records: [String: Record] = [:]
+        for face in Face.allCases where photos[face] != CubePhoto.samples[face] {
+            let photo = photos[face]
+            records[face.rawValue] = Record(data: photo?.data ?? Data(), sample: photo?.sample?.rawValue,
+                                            crop: photo?.crop ?? PhotoCrop())
+        }
         let data = try PropertyListEncoder().encode(records)
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(),
                                                 withIntermediateDirectories: true,
