@@ -15,8 +15,7 @@ stage="$(mktemp -d "$PWD/.build/CubeTerm-build.XXXXXX")"
 trap 'rm -rf "$stage"' EXIT
 app="$stage/CubeTerm.app"
 resources="$app/Contents/Resources"
-icons="$stage/CubeTerm.iconset"
-mkdir -p "$app/Contents/MacOS" "$resources" "$app/Contents/Frameworks" "$icons" dist
+mkdir -p "$app/Contents/MacOS" "$resources" "$app/Contents/Frameworks" dist
 
 install -m 644 Info.plist "$app/Contents/Info.plist"
 install -m 755 "$bin_dir/CubeTerm" "$app/Contents/MacOS/CubeTerm"
@@ -26,13 +25,23 @@ install -m 644 .build/checkouts/SwiftTerm/LICENSE "$resources/SwiftTerm-LICENSE.
 install -m 644 LICENSE "$resources/CubeTerm-LICENSE.txt"
 install -m 644 "$sparkle/LICENSE" "$resources/Sparkle-LICENSE.txt"
 
-for size in 16 32 128 256 512; do
-    base="$icons/icon_${size}x${size}"
-    sips -s format png -z "$size" "$size" Packaging/CubeTerm.png --out "$base.png" >/dev/null
-    double=$((size * 2))
-    sips -s format png -z "$double" "$double" Packaging/CubeTerm.png --out "$base@2x.png" >/dev/null
+# Give macOS the dark tile as the icon background so it doesn't add a second plate.
+# The installer also uses the legacy .icns generated alongside the asset catalog.
+icon="$(plutil -extract CFBundleIconName raw Info.plist)"
+xcrun actool "$PWD/Packaging/$icon.icon" --compile "$resources" \
+    --platform macosx --target-device mac --app-icon "$icon" \
+    --minimum-deployment-target "$(plutil -extract LSMinimumSystemVersion raw Info.plist)" \
+    --output-partial-info-plist "$stage/icon.plist" --output-format human-readable-text --warnings --notices
+for key in CFBundleIconName CFBundleIconFile; do
+    if [[ "$(plutil -extract "$key" raw "$stage/icon.plist")" != "$(plutil -extract "$key" raw Info.plist)" ]]; then
+        echo "The compiled icon and Info.plist disagree on $key." >&2
+        exit 1
+    fi
 done
-iconutil -c icns "$icons" -o "$resources/CubeTerm.icns"
+test -s "$resources/Assets.car" && test -s "$resources/CubeTerm.icns" || {
+    echo "The compiled app icon or installer icon is missing." >&2
+    exit 1
+}
 
 # Validate the original arm64 slices before signing from the innermost helpers out.
 framework="$app/Contents/Frameworks/Sparkle.framework"

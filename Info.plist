@@ -19,7 +19,9 @@
 	<key>NSHighResolutionCapable</key>
 	<true/>
 	<key>CFBundleIconFile</key>
-	<string>CubeTerm.icns</string>
+	<string>CubeTerm</string>
+	<key>CFBundleIconName</key>
+	<string>CubeTerm</string>
 	<key>SUPublicEDKey</key>
 	<string>VHWEuNFSvmoLNw2b1VrxqC/9TtYiED0K7y+PD0aK2YQ=</string>
 	<key>SUVerifyUpdateBeforeExtraction</key>

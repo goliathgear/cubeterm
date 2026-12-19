@@ -11,7 +11,9 @@ A mesmerizing alien bas-relief labyrinth carved into black obsidian and matte gr
 
 ## Application icon
 
-The built-in image generation tool made [the icon](Packaging/CubeTerm.png) from a mid-turn render of the app and the following prompt.
+The [Icon Composer document](Packaging/CubeTerm.icon) places the original artwork on an opaque graphite background. Xcode compiles both the app icon and the installer’s fallback icon from this document.
+
+The built-in image generation tool made [the icon artwork](Packaging/CubeTerm.icon/Assets/CubeTerm.png) from a mid-turn render of the app and the following prompt.
 
 Use case: stylized-concept
 Asset type: final, premium macOS desktop app icon for CubeTerm, a terminal emulator on a glowing black cube. Square 1:1 transparent PNG. Image 1 is a reference for the luminous green stone material only. Replace all small details and interface text with a bold, distilled, iconic design.
