@@ -1,7 +1,7 @@
 import AppKit
 
 enum CubeSkin: String, CaseIterable {
-    case obsidian, puzzle, dice
+    case obsidian, puzzle, dice, photo
 
     static let key = "cubeSkin"
 
@@ -14,6 +14,7 @@ enum CubeSkin: String, CaseIterable {
         case .obsidian: return "Obsidian"
         case .puzzle: return "Puzzle Cube"
         case .dice: return "Dice"
+        case .photo: return "Photo Cube"
         }
     }
 
@@ -22,18 +23,20 @@ enum CubeSkin: String, CaseIterable {
         case .obsidian: return NSColor(srgbRed: 0.01, green: 0.95, blue: 0.34, alpha: 1)
         case .puzzle: return NSColor(srgbRed: 0.23, green: 0.57, blue: 1, alpha: 1)
         case .dice: return NSColor(srgbRed: 0.84, green: 0.90, blue: 1, alpha: 1)
+        case .photo: return NSColor(srgbRed: 1, green: 0.14, blue: 0.66, alpha: 1)
         }
     }
 
     // Rasterize once when the surface changes. Rotation only transforms the resulting layer.
     @MainActor
     func texture(for face: Face, pixels: Int = 1152) -> CGImage? {
+        if self == .photo { return FaceMaterial.magenta }
         if self == .obsidian { return FaceMaterial.image }
         guard let surface = SkinSurface(pixels: pixels) else { return nil }
         switch self {
         case .puzzle: surface.puzzle(face.tiles)
         case .dice: surface.die(face.pips)
-        case .obsidian: break
+        case .obsidian, .photo: break
         }
         return surface.context.makeImage()
     }

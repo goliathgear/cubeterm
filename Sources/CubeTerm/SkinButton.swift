@@ -29,14 +29,14 @@ final class SkinButton: NSButton {
         (selected ? accent : NSColor.white.withAlphaComponent(isHighlighted ? 0.55 : 0.15)).setStroke()
         shape.lineWidth = selected ? 2 : 1
         shape.stroke()
-        swatch.draw(in: NSRect(x: 6, y: bounds.midY - 21, width: 42, height: 42), from: .zero,
+        swatch.draw(in: NSRect(x: 6, y: bounds.midY - 18, width: 36, height: 36), from: .zero,
                     operation: .sourceOver, fraction: isHighlighted ? 0.7 : 1, respectFlipped: true, hints: nil)
         let attributes: [NSAttributedString.Key: Any] = [
             .font: NSFont.systemFont(ofSize: 12, weight: .medium),
             .foregroundColor: selected ? accent : NSColor.labelColor
         ]
         let height = title.size(withAttributes: attributes).height
-        title.draw(at: CGPoint(x: 53, y: round(bounds.midY - height / 2)), withAttributes: attributes)
+        title.draw(at: CGPoint(x: 45, y: round(bounds.midY - height / 2)), withAttributes: attributes)
     }
 
     private static func thumbnail(_ skin: CubeSkin) -> NSImage {

@@ -41,7 +41,7 @@ final class SessionSwitcher: NSView {
         addSubview(close)
         for (index, face) in faces.enumerated() {
             let frame = NSRect(x: 8, y: 42 + CGFloat(index) * rowHeight, width: width - 16, height: rowHeight - 2)
-            let row = SessionButton(face: face, pose: workspace.pose, skin: workspace.skin, frame: frame)
+            let row = SessionButton(face: face, pose: workspace.pose, texture: workspace.panels[face]?.texture, frame: frame)
             row.target = self
             row.action = #selector(choose(_:))
             row.tag = index
@@ -86,7 +86,7 @@ final class SessionButton: NSButton {
     private let direction: String
     override var isFlipped: Bool { true }
 
-    init(face: Face, pose: CubePose, skin: CubeSkin, frame: NSRect) {
+    init(face: Face, pose: CubePose, texture: CGImage?, frame: NSRect) {
         self.face = face
         let current = face == pose.front
         let turn = pose.direction(to: face)
@@ -99,7 +99,7 @@ final class SessionButton: NSButton {
         let accent = NSColor(srgbRed: 0.41, green: 0.94, blue: 0.71, alpha: 1)
         let mid = floor(bounds.midY)
         let size = min(32, bounds.height - 6)
-        if let texture = skin.texture(for: face, pixels: 72) {
+        if let texture {
             let swatch = NSImageView(frame: NSRect(x: 10, y: mid - size / 2, width: size, height: size))
             swatch.image = NSImage(cgImage: texture, size: swatch.frame.size)
             swatch.wantsLayer = true

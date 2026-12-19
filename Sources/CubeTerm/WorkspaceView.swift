@@ -6,6 +6,10 @@ import simd
 final class WorkspaceView: NSView {
     private let command: ShellCommand
     private let defaults: UserDefaults
+    private let photoStore: PhotoStore
+    private lazy var savedPhotos = photoStore.load()
+    private var photoDraft: [Face: CubePhoto]?
+    var photos: [Face: CubePhoto] { photoDraft ?? savedPhotos }
     private(set) var skin: CubeSkin
     private(set) var scrollbackLines: Int
     private(set) var startupCommands: StartupCommands
@@ -33,8 +37,10 @@ final class WorkspaceView: NSView {
     var current: ShellSession { panels[pose.front]!.session! }
     private var lastSize: CGSize = .zero
 
-    init(frame: NSRect, command: ShellCommand = .userShell, defaults: UserDefaults = .standard) {
+    init(frame: NSRect, command: ShellCommand = .userShell, defaults: UserDefaults = .standard,
+         photoStore: PhotoStore = PhotoStore()) {
         self.defaults = defaults
+        self.photoStore = photoStore
         skin = CubeSkin.load(from: defaults)
         scrollbackLines = Scrollback.load(from: defaults)
         startupCommands = StartupCommands(defaults: defaults)
@@ -49,6 +55,7 @@ final class WorkspaceView: NSView {
         addSubview(surfaces)
         for face in Face.allCases {
             let panel = FacePanel(face: face, frame: bounds, skin: skin)
+            if skin == .photo { panel.setPhoto(photos[face]?.cropped) }
             panels[face] = panel
             surfaces.addSubview(panel)
         }
@@ -86,17 +93,42 @@ final class WorkspaceView: NSView {
     func setSkin(_ value: CubeSkin, persist: Bool = true) {
         if persist { defaults.set(value.rawValue, forKey: CubeSkin.key) }
         guard value != skin else { return }
+        dismissSessionSwitcher()
         skin = value
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         halo.applySkin(value)
-        for panel in panels.values { panel.applySkin(value) }
+        for (face, panel) in panels {
+            panel.applySkin(value)
+            if value == .photo { panel.setPhoto(photos[face]?.cropped) }
+        }
         render()
         CATransaction.commit()
     }
 
     func restoreSavedSkin() {
+        if photoDraft != nil { previewPhotos(savedPhotos) }
         setSkin(CubeSkin.load(from: defaults), persist: false)
+    }
+
+    func previewPhotos(_ value: [Face: CubePhoto]) {
+        let previous = photos
+        photoDraft = value == savedPhotos ? nil : value
+        guard skin == .photo, value != previous else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        for (face, panel) in panels where value[face] != previous[face] {
+            panel.setPhoto(value[face]?.cropped)
+        }
+        render()
+        CATransaction.commit()
+    }
+
+    func savePhotoPreview() throws {
+        guard let photoDraft else { return }
+        try photoStore.save(photoDraft)
+        savedPhotos = photoDraft
+        self.photoDraft = nil
     }
 
     func setStartupCommands(_ commands: StartupCommands) {

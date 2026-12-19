@@ -11,6 +11,8 @@ final class FacePanel: NSView {
     private let hint = NSTextField(labelWithString: "Drag to copy · ⇧ drag to turn")
     private let material: FaceMaterial
     var skin: CubeSkin { material.skin }
+    var texture: CGImage? { material.texture }
+    func setPhoto(_ image: CGImage?) { material.setPhoto(image) }
     private let indicator = NSView()
     let preview = NSView()
     private let dirty = OSAllocatedUnfairLock(initialState: true)

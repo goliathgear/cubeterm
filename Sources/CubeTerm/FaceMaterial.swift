@@ -1,4 +1,5 @@
 import AppKit
+import CoreImage.CIFilterBuiltins
 import ImageIO
 import QuartzCore
 
@@ -11,6 +12,18 @@ final class FaceMaterial: NSView {
         return CGImageSourceCreateImageAtIndex(source, 0, [kCGImageSourceShouldCacheImmediately: true] as CFDictionary)
     }()
 
+    // Reuse Obsidian's relief and highlights on every empty Photo Cube face.
+    static let magenta: CGImage? = {
+        guard let image else { return nil }
+        let tint = CIFilter.colorMatrix()
+        tint.inputImage = CIImage(cgImage: image)
+        tint.rVector = CIVector(x: 0, y: 1, z: 0, w: 0)
+        tint.gVector = CIVector(x: 0.8, y: 0.02, z: 0.08, w: 0)
+        tint.bVector = CIVector(x: 0, y: 0.47, z: 0.53, w: 0)
+        guard let result = tint.outputImage else { return nil }
+        return CIContext().createCGImage(result, from: result.extent)
+    }()
+
     private let rim = CAGradientLayer()
     private let stone = CALayer()
     private let engraving = CALayer()
@@ -20,6 +33,10 @@ final class FaceMaterial: NSView {
     private let bevels = [CAGradientLayer(), CAGradientLayer()]
     private let face: Face
     private(set) var skin: CubeSkin
+    private var hasPhoto = false
+    private(set) var texture: CGImage? {
+        didSet { engraving.contents = texture }
+    }
 
     init(face: Face, skin: CubeSkin = .obsidian) {
         self.face = face
@@ -60,7 +77,8 @@ final class FaceMaterial: NSView {
 
     func applySkin(_ skin: CubeSkin) {
         self.skin = skin
-        engraving.contents = skin.texture(for: face)
+        hasPhoto = false
+        texture = skin.texture(for: face)
         let original = skin == .obsidian
         rim.colors = [NSColor(white: 0.24, alpha: 1).cgColor,
                       (original ? NSColor(srgbRed: 0.05, green: 0.12, blue: 0.10, alpha: 1) : .black).cgColor,
@@ -74,9 +92,16 @@ final class FaceMaterial: NSView {
         let clear = NSColor.clear.cgColor
         for bevel in bevels { bevel.colors = [edge, glint, clear, clear, glint, edge] }
         reflection.colors = [0, original ? 0.066 : 0.17, 0].map { light.withAlphaComponent($0).cgColor }
-        // Ease the shadow into the white surface, where a linear fade has a visible edge.
-        let fade: [CGFloat] = skin == .dice ? [0.84, 0.79, 0.62, 0.39, 0.17, 0.04, 0] : [original ? 0.71 : 0.84, 0]
+        // Ease the shadow into bright surfaces, where a linear fade has a visible edge.
+        let fade: [CGFloat] = skin == .dice || skin == .photo
+            ? [0.84, 0.79, 0.62, 0.39, 0.17, 0.04, 0] : [original ? 0.71 : 0.84, 0]
         readingShade.colors = fade.map { NSColor.black.withAlphaComponent($0).cgColor }
+    }
+
+    func setPhoto(_ image: CGImage?) {
+        guard skin == .photo else { return }
+        hasPhoto = image != nil
+        texture = image ?? Self.magenta
     }
 
     func fit(_ rect: CGRect) {
@@ -108,7 +133,8 @@ final class FaceMaterial: NSView {
         // The glow falls away smoothly on the reading face and on horizontal surfaces.
         let headOn = pow(max(0, n.z), 8)
         let horizontal = n.y * n.y
-        if skin == .obsidian {
+        let stoneTexture = skin == .obsidian || (skin == .photo && !hasPhoto)
+        if stoneTexture {
             engraving.opacity = Float((0.88 - 0.26 * headOn) * (1 - 0.53 * horizontal))
             shade.opacity = 1
             readingShade.opacity = Float(headOn)
@@ -118,8 +144,10 @@ final class FaceMaterial: NSView {
             shade.opacity = hasSession ? Float(0.30 + 0.70 * headOn) : 0
             readingShade.opacity = hasSession ? Float(0.56 + 0.44 * headOn) : 0
         }
-        let mirror: CGFloat = skin == .obsidian && [.right, .left, .bottom].contains(face) ? -1 : 1
-        engraving.setAffineTransform(CGAffineTransform(rotationAngle: plane.materialAngle).scaledBy(x: mirror, y: 1))
+        let mirror: CGFloat = stoneTexture && [.right, .left, .bottom].contains(face) ? -1 : 1
+        // A photo follows the terminal's upright axes even when the same face is reached via a pole.
+        engraving.setAffineTransform(hasPhoto ? .identity :
+            CGAffineTransform(rotationAngle: plane.materialAngle).scaledBy(x: mirror, y: 1))
         reflection.opacity = Float(0.18 + 0.72 * horizontal + 0.20 * abs(n.x))
         let shift = 0.38 * n.x
         reflection.startPoint = CGPoint(x: -0.4 + shift, y: 1)

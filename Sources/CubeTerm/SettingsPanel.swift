@@ -23,6 +23,7 @@ enum Scrollback {
 final class SettingsPanel: NSPanel, NSTextFieldDelegate {
     private let updates: UpdateManager
     private var skinButtons: [SkinButton] = []
+    private let editPhotos = NSButton(title: "Edit Photos…", target: nil, action: nil)
     private let updateURL = NSTextField()
     private let updateNote = NSTextField(labelWithString: "")
     private let autoCheck = NSButton(checkboxWithTitle: "Check daily", target: nil, action: nil)
@@ -44,16 +45,20 @@ final class SettingsPanel: NSPanel, NSTextFieldDelegate {
         isReleasedWhenClosed = false
         let skinLabel = NSTextField(labelWithString: "Cube skin")
         skinLabel.font = .systemFont(ofSize: 13, weight: .semibold)
-        skinLabel.frame = NSRect(x: 22, y: 603, width: 88, height: 19)
+        skinLabel.frame = NSRect(x: 22, y: 626, width: 150, height: 19)
         contentView?.addSubview(skinLabel)
+        editPhotos.frame = NSRect(x: 396, y: 619, width: 136, height: 32)
+        editPhotos.target = self
+        editPhotos.action = #selector(showPhotoEditor)
+        contentView?.addSubview(editPhotos)
         for (index, skin) in CubeSkin.allCases.enumerated() {
-            let button = SkinButton(skin: skin, frame: NSRect(x: 112 + 141 * index, y: 586, width: 132, height: 54))
+            let button = SkinButton(skin: skin, frame: NSRect(x: 22 + 128 * index, y: 570, width: 122, height: 48))
             button.target = self
             button.action = #selector(previewSkin(_:))
             contentView?.addSubview(button)
             skinButtons.append(button)
         }
-        let skinRule = NSBox(frame: NSRect(x: 24, y: 568, width: 502, height: 1))
+        let skinRule = NSBox(frame: NSRect(x: 24, y: 559, width: 502, height: 1))
         skinRule.boxType = .separator
         contentView?.addSubview(skinRule)
         let label = NSTextField(labelWithString: "Scrollback")
@@ -141,6 +146,7 @@ final class SettingsPanel: NSPanel, NSTextFieldDelegate {
     }
 
     func show(for workspace: WorkspaceView) {
+        if let attachedSheet { attachedSheet.makeKeyAndOrderFront(nil); return }
         self.workspace = workspace
         workspace.frontFaceChanged = { [weak self] face in
             self?.currentFace.stringValue = "Viewing \(face.rawValue)"
@@ -172,16 +178,23 @@ final class SettingsPanel: NSPanel, NSTextFieldDelegate {
     }
 
     override func close() {
+        (attachedSheet as? PhotoEditor)?.cancelEditing()
         workspace?.restoreSavedSkin()
         workspace?.frontFaceChanged = nil
         super.close()
     }
 
     private func selectSkin(_ skin: CubeSkin) {
+        editPhotos.isHidden = skin != .photo
         for button in skinButtons {
             button.state = button.skin == skin ? .on : .off
             button.needsDisplay = true
         }
+    }
+
+    @objc private func showPhotoEditor() {
+        guard let workspace, workspace.skin == .photo, attachedSheet == nil else { return }
+        beginSheet(PhotoEditor(workspace: workspace))
     }
 
     @objc private func previewSkin(_ sender: SkinButton) {
@@ -226,6 +239,14 @@ final class SettingsPanel: NSPanel, NSTextFieldDelegate {
         validateInput()
         guard saveButton.isEnabled, let lines = Scrollback.parse(field.stringValue),
               let commands = StartupCommands(commandFields.mapValues(\.stringValue)) else { return }
+        do {
+            try workspace?.savePhotoPreview()
+        } catch {
+            let alert = NSAlert(error: error)
+            alert.messageText = "Couldn’t save photos"
+            alert.beginSheetModal(for: self)
+            return
+        }
         if let selected = skinButtons.first(where: { $0.state == .on }) {
             workspace?.setSkin(selected.skin)
         }

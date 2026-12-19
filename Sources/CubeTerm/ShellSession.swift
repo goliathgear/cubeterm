@@ -55,6 +55,9 @@ final class ShellSession: LocalProcessTerminalView {
         case .dice:
             caretColor = .white
             selectedTextBackgroundColor = NSColor(srgbRed: 0.25, green: 0.32, blue: 0.42, alpha: 1)
+        case .photo:
+            caretColor = NSColor(srgbRed: 1, green: 0.55, blue: 0.86, alpha: 1)
+            selectedTextBackgroundColor = NSColor(srgbRed: 0.47, green: 0.12, blue: 0.38, alpha: 1)
         }
     }
 
