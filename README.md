@@ -16,7 +16,7 @@ In **CubeTerm → Settings…** (Command-comma), click a skin to preview it on t
 
 Choose **Photo Cube → Edit Photos…** to customize the [six landscapes in the interactive preview](https://goliathgear.github.io/cubeterm/#photo-cube). Pick a face and click **Choose Photo…** or drop an image file onto the preview. Drag the photo or use the arrow keys to position it. **Zoom** adjusts the square crop from 100% to 400%, and **Reset** recenters it at 100%.
 
-**Restore Sample** brings back that face’s original landscape. With its sample selected, choose **Use Obsidian** for a magenta texture instead. These defaults are in the source build. In version 0.6.0, unassigned faces use magenta Obsidian.
+**Restore Sample** brings back that face’s original landscape. With its sample selected, choose **Use Obsidian** for a magenta texture instead. Upgrading from 0.6.0 to 0.6.1 keeps your photos and crops and fills unassigned faces with the sample landscapes.
 
 For one picture on the whole cube, frame it once and click **Apply to All Faces**. This copies the photo and crop to all six faces. You can undo that step before your next edit or adjust any face independently. Click **Done**, then **Save** in Settings.
 
