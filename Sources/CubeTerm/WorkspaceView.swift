@@ -74,12 +74,19 @@ final class WorkspaceView: NSView {
         let size = CGSize(width: projection.side + preferredExtra, height: projection.side)
         let session = ShellSession(face: face, frame: FacePanel.terminalFrame(in: size))
         session.startupCommand = startupCommands[face]
+        session.startupTmux = startupCommands.tmux[face]
         session.stateChanged = { [weak self, weak panel] in
             panel?.updateTitle()
             self?.sessionSwitcher?.refresh(face)
             if self?.pose.front == face { self?.updateWindowTitle() }
         }
         panel.attach(session, scrollback: scrollbackLines)
+        panel.resume = { [weak self] plainShell in
+            guard let self, self.pose.front == face, !self.isSettling, !self.isDragging,
+                  self.sessionSwitcher == nil, self.current.offersReconnect else { return }
+            self.current.launch(self.command, plainShell: plainShell)
+            self.focus()
+        }
         if previewTimer != nil { session.launch(command) }
     }
 
@@ -140,7 +147,11 @@ final class WorkspaceView: NSView {
         startupCommands = commands
         commands.save(to: defaults)
         // Only update the next launch. An open terminal might be at a remote prompt.
-        for (face, panel) in panels { panel.session?.startupCommand = commands[face] }
+        for (face, panel) in panels {
+            panel.session?.startupCommand = commands[face]
+            panel.session?.startupTmux = commands.tmux[face]
+            panel.updateTitle()
+        }
     }
 
     func setScrollbackLines(_ lines: Int) {
@@ -221,6 +232,7 @@ final class WorkspaceView: NSView {
         if let sessionSwitcher { return sessionSwitcher.hitTest(local) ?? self }
         guard let face = projection.face(at: local) else { return nil }
         guard face == pose.front, !moved, !isSettling else { return self }
+        if let button = panels[face]?.recoveryButton(at: local, in: self) { return button }
         let terminal = current
         return terminal.hitTest(terminal.superview!.convert(local, from: self)) ?? self
     }
@@ -264,7 +276,7 @@ final class WorkspaceView: NSView {
     }
 
     private func updateWindowTitle() {
-        window?.title = "CubeTerm — \(current.hostname)"
+        window?.title = "CubeTerm — \(current.sessionTitle)"
     }
 
     private func focus() {

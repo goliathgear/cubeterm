@@ -6,6 +6,7 @@ final class CubeWindow: NSWindow {
     private var optionKey: UInt16?
     private enum Press {
         case terminal(ShellSession, NSEvent)
+        case reporting(ShellSession)
         case selecting(ShellSession, previousMouseReporting: Bool)
         case side(Face, CGPoint)
         case resize(WideMode.Drag)
@@ -103,9 +104,15 @@ final class CubeWindow: NSWindow {
             }
             let modifiers = event.modifierFlags.intersection([.shift, .control, .option])
             if modifiers == .shift, workspace.beginDrag(at: point()) { return }
-            guard modifiers.isEmpty else { break }
+            let blockSelection = modifiers == .option && workspace.current.sendsMouseDrags
+            guard modifiers.isEmpty || blockSelection else { break }
             workspace.prepareForTyping()
             guard let face = workspace.projection.face(at: point()) else { return }
+            if blockSelection && (face != workspace.pose.front || workspace.projection.header.contains(point())) { break }
+            if face == workspace.pose.front, workspace.panels[face]?.recoveryButton(at: point(), in: workspace) != nil {
+                super.sendEvent(event)
+                return
+            }
             if face == workspace.pose.front, workspace.projection.header.contains(point()), event.clickCount == 2 {
                 workspace.toggleWideMode()
                 return
@@ -124,6 +131,13 @@ final class CubeWindow: NSWindow {
             if let parent = terminal.superview,
                terminal.hitTest(parent.convert(event.locationInWindow, from: nil)) === terminal {
                 makeFirstResponder(terminal)
+                // Forward the complete gesture to SwiftTerm for tmux pane
+                // resizing. Option-drag still makes a local block selection.
+                if terminal.sendsMouseDrags {
+                    press = .reporting(terminal)
+                    terminal.mouseDown(with: event)
+                    return
+                }
                 // Wait to distinguish a click for a mouse-aware program from a local selection.
                 press = .terminal(terminal, event)
                 return
@@ -138,6 +152,9 @@ final class CubeWindow: NSWindow {
             let released = event.type == .leftMouseUp
             defer { if released { endPress() } }
             switch press {
+            case let .reporting(terminal):
+                if released { terminal.mouseUp(with: event) }
+                else { terminal.mouseDragged(with: event) }
             case let .resize(drag):
                 let x = convertPoint(toScreen: event.locationInWindow).x
                 if abs(x - drag.start) >= 2 || frame != drag.frame {

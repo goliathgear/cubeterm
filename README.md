@@ -6,7 +6,7 @@ CubeTerm is a native macOS terminal with a shell on each face of a rotating cube
 
 <img src="docs/assets/sessions.png" width="560" alt="CubeTerm on macOS with the open session switcher and white Dice skin">
 
-CubeTerm opens one local shell on the front of a borderless cube. Each of the other five faces starts a shell the first time it settles at the front. Unvisited faces show only the cube skin. Dragging past a face or canceling a turn leaves it unopened.
+By default, CubeTerm opens one local shell on the front of a borderless cube. Each of the other five faces starts its session the first time it settles at the front. Unvisited faces show only the cube skin. Dragging past a face or canceling a turn leaves it unopened.
 
 Once opened, sessions keep running in the background. Returning to a face brings back its shell, scrollback, and any running commands.
 
@@ -42,7 +42,7 @@ Long lines wrapped by the terminal can reflow as you widen it. If a command inse
 - **Click a visible side** to bring it forward. Command–Option and an arrow key also turns the cube.
 - **Command-V** pastes into the front terminal. You can also choose **Edit → Paste** or right-click at the prompt and choose **Paste**. If a turn is settling, the paste goes to the incoming session.
 - **Command-drag** a face to move the cube across the desktop. The Window menu has size, minimize and close controls.
-- Typing `exit` or pressing Control-D at the local shell prompt starts a fresh shell on that face with a clean screen and empty scrollback. Logging out of SSH returns you to your local shell. If the new shell repeatedly fails at startup, use **Cube → Restart Exited Shell** to retry. Closing the cube or quitting stops all open shells.
+- Typing `exit` or pressing Control-D at the local shell prompt starts a fresh shell on that face with a clean screen and empty scrollback. Logging out of a regular SSH session returns you to your local shell. If the new shell repeatedly fails at startup, use **Cube → Restart Exited Shell** to retry. Closing the cube stops ordinary shells and disconnects tmux clients.
 - **CubeTerm → Settings…** (Command-comma) sets the scrollback limit per session. It defaults to 2,000 lines. Save to apply the new limit to open and future sessions. Reducing it trims the oldest history. Set it to 0 to disable scrollback.
 
 In version 0.4.1 and earlier, drag to rotate and Shift-drag to select and copy.
@@ -56,6 +56,19 @@ Open **CubeTerm → Settings…** with Command-comma. Each row uses the face’s
 The front command runs on launch. Other commands run when their faces first come forward. Revisiting a running session never repeats the command. Edits take effect the next time that face starts a local shell, including after a local `exit`. Logging out of SSH returns to the existing local shell.
 
 Commands are stored in plain text in macOS preferences and may appear in shell history. Use SSH config aliases, keys or an agent. Keep passwords and tokens out of the fields.
+
+## Persistent sessions with tmux
+
+In **CubeTerm → Settings… → Face sessions**, check **Use tmux** on any face. Install [tmux](https://github.com/tmux/tmux/wiki/Installing) on the machine where the session will run. On a Mac with Homebrew, use `brew install tmux`.
+
+1. Leave **SSH** blank for this Mac, or enter an SSH alias or `user@host` to run tmux on a server. A simple existing `ssh user@host` command fills this field automatically. Put custom ports, jump hosts and keys in your SSH config.
+2. Keep the suggested **Session name** (such as `cube-front`) or enter your own. Two faces with the same name on the same host can share a session. The header and Option switcher show the configured name alongside the hostname.
+3. **Mouse** lets you drag pane borders. With it enabled, Option-drag copies a rectangular selection. Shift-drag still turns the cube. This sets the tmux mouse option on that session only. Leaving Mouse unchecked keeps ordinary drag-to-copy and leaves tmux's own settings alone.
+4. Click **Save**. The next time the face starts, CubeTerm creates the named session or reattaches to it. An open shell keeps running. At a local prompt, use `exit` to start the face again. Turning off **Use tmux** restores the saved startup command.
+
+With the default tmux bindings, press **Control-B** then **%** to split a pane, **[** for scrollback or **d** to detach. Use **Reconnect** in the header after detaching or losing SSH. **Shell** opens a local prompt once, skipping startup commands. Closing the last pane with `exit` ends the tmux session.
+
+Remote tmux can keep work running across SSH disconnects while the server and session remain alive. It does not keep the SSH connection open. Remote hosts need `tmux` on the SSH command path and must allow a terminal. CubeTerm uses the standard SSH prompts and waits for you to retry a failed connection.
 
 ## Install on another Mac
 

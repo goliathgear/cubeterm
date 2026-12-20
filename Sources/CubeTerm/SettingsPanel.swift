@@ -32,13 +32,13 @@ final class SettingsPanel: NSPanel, NSTextFieldDelegate {
     private let note = NSTextField(wrappingLabelWithString: "")
     private let currentFace = NSTextField(labelWithString: "")
     private let commandNote = NSTextField(wrappingLabelWithString: "")
-    private var commandFields: [Face: NSTextField] = [:]
+    private var rows: [Face: SessionSettingsRow] = [:]
     private let saveButton = NSButton(title: "Save", target: nil, action: nil)
     private weak var workspace: WorkspaceView?
 
     init(updates: UpdateManager? = nil) {
         self.updates = updates ?? UpdateManager()
-        let size = NSSize(width: 550, height: 658)
+        let size = NSSize(width: 654, height: 658)
         super.init(contentRect: NSRect(origin: .zero, size: size), styleMask: [.titled, .closable],
                    backing: .buffered, defer: false)
         title = "CubeTerm Settings"
@@ -47,18 +47,18 @@ final class SettingsPanel: NSPanel, NSTextFieldDelegate {
         skinLabel.font = .systemFont(ofSize: 13, weight: .semibold)
         skinLabel.frame = NSRect(x: 22, y: 626, width: 150, height: 19)
         contentView?.addSubview(skinLabel)
-        editPhotos.frame = NSRect(x: 396, y: 619, width: 136, height: 32)
+        editPhotos.frame = NSRect(x: 500, y: 619, width: 136, height: 32)
         editPhotos.target = self
         editPhotos.action = #selector(showPhotoEditor)
         contentView?.addSubview(editPhotos)
         for (index, skin) in CubeSkin.allCases.enumerated() {
-            let button = SkinButton(skin: skin, frame: NSRect(x: 22 + 128 * index, y: 570, width: 122, height: 48))
+            let button = SkinButton(skin: skin, frame: NSRect(x: 22 + 154 * index, y: 570, width: 148, height: 48))
             button.target = self
             button.action = #selector(previewSkin(_:))
             contentView?.addSubview(button)
             skinButtons.append(button)
         }
-        let skinRule = NSBox(frame: NSRect(x: 24, y: 559, width: 502, height: 1))
+        let skinRule = NSBox(frame: NSRect(x: 24, y: 559, width: 606, height: 1))
         skinRule.boxType = .separator
         contentView?.addSubview(skinRule)
         let label = NSTextField(labelWithString: "Scrollback")
@@ -70,54 +70,54 @@ final class SettingsPanel: NSPanel, NSTextFieldDelegate {
         field.delegate = self
         let unit = NSTextField(labelWithString: "lines per session")
         unit.frame = NSRect(x: 220, y: 533, width: 260, height: 19)
-        note.frame = NSRect(x: 22, y: 498, width: 506, height: 26)
+        note.frame = NSRect(x: 22, y: 498, width: 610, height: 26)
         note.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
-        let divider = NSBox(frame: NSRect(x: 24, y: 489, width: 502, height: 1))
+        let divider = NSBox(frame: NSRect(x: 24, y: 489, width: 606, height: 1))
         divider.boxType = .separator
-        let heading = NSTextField(labelWithString: "Startup commands")
+        let heading = NSTextField(labelWithString: "Face sessions")
         heading.font = .systemFont(ofSize: 13, weight: .semibold)
-        heading.frame = NSRect(x: 22, y: 450, width: 215, height: 20)
+        heading.frame = NSRect(x: 22, y: 457, width: 215, height: 20)
         currentFace.font = .systemFont(ofSize: 12, weight: .medium)
         currentFace.alignment = .right
         currentFace.textColor = NSColor(srgbRed: 0.48, green: 0.89, blue: 0.69, alpha: 1)
-        currentFace.frame = NSRect(x: 267, y: 450, width: 261, height: 19)
-        let explanation = NSTextField(labelWithString: "Each new shell runs its command once. Leave a field blank for a local prompt.")
+        currentFace.frame = NSRect(x: 371, y: 457, width: 261, height: 19)
+        let explanation = NSTextField(labelWithString: "Changes apply on the next start. Use tmux locally or enter an SSH alias or user@host to run it remotely.")
         explanation.font = .systemFont(ofSize: 12)
         explanation.textColor = .secondaryLabelColor
-        explanation.frame = NSRect(x: 22, y: 428, width: 506, height: 18)
+        explanation.frame = NSRect(x: 22, y: 437, width: 610, height: 18)
         for view in [label, field, unit, note, divider, heading, currentFace, explanation] {
             contentView?.addSubview(view)
         }
 
-        var previous = field
-        for (index, face) in Face.allCases.enumerated() {
-            let y = CGFloat(389 - index * 33)
-            let name = NSTextField(labelWithString: face.rawValue)
-            name.frame = NSRect(x: 22, y: y + 2, width: 86, height: 19)
-            let input = NSTextField(frame: NSRect(x: 112, y: y, width: 414, height: 24))
-            input.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
-            input.placeholderString = face == .front ? "e.g. ssh user@host" : "No command"
-            input.usesSingleLineMode = true
-            input.cell?.isScrollable = true
-            input.identifier = NSUserInterfaceItemIdentifier("startup.\(face.rawValue)")
-            input.setAccessibilityLabel("\(face.rawValue) startup command")
-            input.delegate = self
-            contentView?.addSubview(name)
-            contentView?.addSubview(input)
-            previous.nextKeyView = input
-            previous = input
-            commandFields[face] = input
+        for (title, x, width) in [("Face", 22, 60), ("Use tmux", 82, 66), ("Startup command or SSH host", 150, 275),
+                                  ("Session name", 435, 134), ("Mouse", 584, 48)] {
+            let caption = NSTextField(labelWithString: title)
+            caption.frame = CGRect(x: x, y: 414, width: width, height: 17)
+            caption.font = .systemFont(ofSize: 11, weight: .medium)
+            caption.textColor = .secondaryLabelColor
+            contentView?.addSubview(caption)
         }
-        commandNote.frame = NSRect(x: 22, y: 186, width: 506, height: 28)
+        var previous: NSView = field
+        for (index, face) in Face.allCases.enumerated() {
+            let row = SessionSettingsRow(face: face, y: CGFloat(385 - index * 33), parent: contentView!, delegate: self)
+            row.enabled.target = self
+            row.enabled.action = #selector(toggleTmux(_:))
+            rows[face] = row
+            for control in [row.enabled, row.command, row.destination, row.name, row.mouse] {
+                previous.nextKeyView = control
+                previous = control
+            }
+        }
+        commandNote.frame = NSRect(x: 22, y: 186, width: 610, height: 28)
         commandNote.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
-        let updateRule = NSBox(frame: NSRect(x: 24, y: 180, width: 502, height: 1))
+        let updateRule = NSBox(frame: NSRect(x: 24, y: 180, width: 606, height: 1))
         updateRule.boxType = .separator
         let updateTitle = NSTextField(labelWithString: "Software updates")
         updateTitle.font = .systemFont(ofSize: 13, weight: .semibold)
         updateTitle.frame = NSRect(x: 22, y: 146, width: 180, height: 20)
         let urlLabel = NSTextField(labelWithString: "Feed URL")
         urlLabel.frame = NSRect(x: 22, y: 114, width: 86, height: 19)
-        updateURL.frame = NSRect(x: 112, y: 112, width: 414, height: 24)
+        updateURL.frame = NSRect(x: 112, y: 112, width: 518, height: 24)
         updateURL.placeholderString = "https://example.com/cubeterm/appcast.xml"
         updateURL.usesSingleLineMode = true
         updateURL.cell?.isScrollable = true
@@ -129,15 +129,15 @@ final class SettingsPanel: NSPanel, NSTextFieldDelegate {
         autoInstall.frame = NSRect(x: 248, y: 83, width: 275, height: 20)
         autoCheck.target = self
         autoCheck.action = #selector(validateInput)
-        updateNote.frame = NSRect(x: 22, y: 55, width: 506, height: 19)
+        updateNote.frame = NSRect(x: 22, y: 55, width: 610, height: 19)
         updateNote.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
         for view in [updateRule, updateTitle, urlLabel, updateURL, autoCheck, autoInstall, updateNote] {
             contentView?.addSubview(view)
         }
         let cancel = NSButton(title: "Cancel", target: self, action: #selector(dismissSettings))
-        cancel.frame = NSRect(x: 343, y: 14, width: 90, height: 32)
+        cancel.frame = NSRect(x: 447, y: 14, width: 90, height: 32)
         cancel.keyEquivalent = "\u{1b}"
-        saveButton.frame = NSRect(x: 442, y: 14, width: 90, height: 32)
+        saveButton.frame = NSRect(x: 546, y: 14, width: 90, height: 32)
         saveButton.keyEquivalent = "\r"
         saveButton.target = self
         saveButton.action = #selector(save)
@@ -158,9 +158,7 @@ final class SettingsPanel: NSPanel, NSTextFieldDelegate {
             updateURL.stringValue = updates.feed?.absoluteString ?? ""
             autoCheck.state = updates.checksAutomatically ? .on : .off
             autoInstall.state = updates.installsAutomatically ? .on : .off
-            for (face, input) in commandFields {
-                input.stringValue = workspace.startupCommands[face] ?? ""
-            }
+            for row in rows.values { row.load(workspace.startupCommands) }
             validateInput()
             positionForPreview(beside: workspace.window)
         }
@@ -212,6 +210,12 @@ final class SettingsPanel: NSPanel, NSTextFieldDelegate {
 
     func controlTextDidChange(_ notification: Notification) { validateInput() }
 
+    @objc private func toggleTmux(_ sender: NSButton) {
+        guard let row = rows.values.first(where: { $0.enabled === sender }) else { return }
+        row.updateMode()
+        validateInput()
+    }
+
     func focusUpdateURL() { updateURL.selectText(nil) }
 
     @objc private func validateInput() {
@@ -220,7 +224,7 @@ final class SettingsPanel: NSPanel, NSTextFieldDelegate {
         note.stringValue = valid
             ? "Enter 0 to disable scrollback. Lowering the limit trims older lines in open sessions."
             : "Enter a whole number from 0 to 1,000,000 without commas."
-        let invalid = Face.allCases.first { !StartupCommands.isValid(commandFields[$0]?.stringValue ?? "") }
+        let invalid = Face.allCases.compactMap { rows[$0]?.validationError }.first
         let empty = updateURL.stringValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         let hasFeed = UpdateManager.validatedURL(updateURL.stringValue) != nil
         autoCheck.isEnabled = hasFeed
@@ -231,14 +235,19 @@ final class SettingsPanel: NSPanel, NSTextFieldDelegate {
             : "Enter an HTTPS feed URL without credentials or a fragment."
         saveButton.isEnabled = valid && invalid == nil && (empty || hasFeed)
         commandNote.textColor = invalid == nil ? .secondaryLabelColor : .systemOrange
-        commandNote.stringValue = invalid.map { "\($0.rawValue) needs a single line without control characters." }
-            ?? "Commands are saved in plain text. Use SSH keys or an agent and leave passwords out."
+        if let invalid {
+            commandNote.stringValue = invalid
+        } else if rows.values.contains(where: { $0.enabled.state == .on }) {
+            commandNote.stringValue = "tmux must be installed on the chosen host. Mouse enables pane dragging and Option-drag copies text. Turn off tmux to restore the saved startup command."
+        } else {
+            commandNote.stringValue = "Commands are saved in plain text. Use SSH keys or an agent and leave passwords out."
+        }
     }
 
     @objc private func save() {
         validateInput()
         guard saveButton.isEnabled, let lines = Scrollback.parse(field.stringValue),
-              let commands = StartupCommands(commandFields.mapValues(\.stringValue)) else { return }
+              let commands = StartupCommands(rows.mapValues { $0.command.stringValue }, tmux: rows.compactMapValues { $0.profile }) else { return }
         do {
             try workspace?.savePhotoPreview()
         } catch {

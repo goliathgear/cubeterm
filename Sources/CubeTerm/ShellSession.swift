@@ -5,6 +5,8 @@ import SwiftTerm
 struct ShellCommand {
     let path: String
     var login = true
+    var tmuxPath: () -> String? = TmuxProfile.findExecutable
+    var sshPath = "/usr/bin/ssh"
 
     static var userShell: Self {
         let accountShell = getpwuid(getuid())?.pointee.pw_shell.map { String(cString: $0) }
@@ -19,11 +21,27 @@ final class ShellSession: LocalProcessTerminalView {
     static let background = NSColor(srgbRed: 0.010, green: 0.023, blue: 0.022, alpha: 1)
     private var host = SessionHost()
     private var observation: TerminalOscObservation?
-    var hostname: String { host.name }
+    var hostname: String {
+        if host.name == SessionHost.local, let destination = activeTmux?.destination,
+           let target = destination.split(separator: "@").last {
+            return String(target)
+        }
+        return host.name
+    }
+    var sessionTitle: String {
+        guard let activeTmux else { return hostname }
+        return "\(hostname) · tmux \(activeTmux.name)"
+    }
+    var offersReconnect: Bool {
+        status != nil && !process.running && (activeTmux != nil || startupTmux != nil)
+    }
+    var sendsMouseDrags: Bool { activeTmux?.mouse == true && process.running }
     let face: Face
     var stateChanged: (() -> Void)?
     private(set) var status: String?
     var startupCommand: String?
+    var startupTmux: TmuxProfile?
+    private(set) var activeTmux: TmuxProfile?
     private var launchCommand: ShellCommand?
     private var startedAt: TimeInterval = 0
     private var rapidExits = 0
@@ -83,9 +101,11 @@ final class ShellSession: LocalProcessTerminalView {
         return CGFloat(last + 1) / CGFloat(rows)
     }
 
-    func launch(_ command: ShellCommand) {
+    func launch(_ command: ShellCommand, plainShell: Bool = false) {
+        guard !process.running else { return }
         rapidExits = 0
-        startShell(command)
+        startShell(command, plainShell: plainShell)
+        stateChanged?()
     }
 
     // A shell that received a keystroke is not stuck in an unattended startup loop.
@@ -101,7 +121,7 @@ final class ShellSession: LocalProcessTerminalView {
         if process.running { terminate() }
     }
 
-    private func startShell(_ command: ShellCommand) {
+    private func startShell(_ command: ShellCommand, plainShell: Bool = false) {
         launchCommand = command
         startedAt = ProcessInfo.processInfo.systemUptime
         if status != nil {
@@ -111,6 +131,8 @@ final class ShellSession: LocalProcessTerminalView {
             feed(text: "\u{1b}[?25h")
         }
         host = SessionHost()
+        activeTmux = plainShell ? nil : startupTmux
+        setAccessibilityLabel("\(sessionTitle) terminal")
         let acceptReport: @MainActor @Sendable (String, Bool) -> Void = { [weak self] name, fromTitle in
             self?.refreshHost(report: name, fromTitle: fromTitle)
         }
@@ -126,14 +148,29 @@ final class ShellSession: LocalProcessTerminalView {
         env["TERM_PROGRAM"] = "CubeTerm"
         env["CUBETERM_FACE"] = face.rawValue
         env["LANG"] = env["LANG"] ?? "en_US.UTF-8"
-        let name = URL(fileURLWithPath: command.path).lastPathComponent
         status = nil
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        if let profile = activeTmux {
+            // Run the client as the PTY owner. Its exit is authoritative even
+            // if the SSH handshake fails before the first foreground poll.
+            guard let executable = profile.destination.isEmpty ? command.tmuxPath() : command.sshPath else {
+                status = "tmux unavailable"
+                feed(text: "CubeTerm couldn't find tmux on this Mac.\r\nInstall tmux, or choose Shell for a local prompt.\r\n")
+                return
+            }
+            env.removeValue(forKey: "TMUX")
+            env.removeValue(forKey: "TMUX_PANE")
+            startProcess(executable: executable, args: profile.arguments,
+                         environment: env.map { "\($0.key)=\($0.value)" }, currentDirectory: home)
+            return
+        }
+        let name = URL(fileURLWithPath: command.path).lastPathComponent
         startProcess(executable: command.path, environment: env.map { "\($0.key)=\($0.value)" },
                      execName: command.login ? "-\(name)" : name,
-                     currentDirectory: FileManager.default.homeDirectoryForCurrentUser.path)
+                     currentDirectory: home)
         // Queue one input line on the newly opened PTY before accepting user input.
         // The interactive shell handles quoting, aliases, SSH prompts and job control.
-        if process.running, let startupCommand {
+        if !plainShell, process.running, let startupCommand {
             send(txt: startupCommand + "\r")
         }
     }
@@ -145,15 +182,22 @@ final class ShellSession: LocalProcessTerminalView {
         let previous = hostname
         host.update(group: group, shell: process.shellPid, report: report, fromTitle: fromTitle)
         if hostname != previous {
-            setAccessibilityLabel("\(hostname) terminal")
+            setAccessibilityLabel("\(sessionTitle) terminal")
             stateChanged?()
         }
     }
 
     override func processTerminated(_ source: LocalProcess, exitCode: Int32?) {
         super.processTerminated(source, exitCode: exitCode)
-        host = SessionHost()
         observation = nil
+        if activeTmux != nil {
+            // Detach, network failure and a closed last pane all leave the
+            // client stopped. Never retry credentials or restart a server in a loop.
+            status = exitCode == 0 ? "Detached" : "Disconnected"
+            stateChanged?()
+            return
+        }
+        host = SessionHost()
         setAccessibilityLabel("\(hostname) terminal")
         status = exitCode.map { "Exited (\($0))" } ?? "Terminated"
         // SwiftTerm has finished draining the old PTY by this callback. Reuse the
