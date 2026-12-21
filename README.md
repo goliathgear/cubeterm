@@ -59,16 +59,32 @@ Commands are stored in plain text in macOS preferences and may appear in shell h
 
 ## Persistent sessions with tmux
 
-In **CubeTerm → Settings… → Face sessions**, check **Use tmux** on any face. Install [tmux](https://github.com/tmux/tmux/wiki/Installing) on the machine where the session will run. On a Mac with Homebrew, use `brew install tmux`.
+A tmux session can hold several shell panes on one face. Start a build in one pane and follow its logs in another. If SSH drops, the work can continue on the server while the tmux session stays alive.
 
-1. Leave **SSH** blank for this Mac, or enter an SSH alias or `user@host` to run tmux on a server. A simple existing `ssh user@host` command fills this field automatically. Put custom ports, jump hosts and keys in your SSH config.
-2. Keep the suggested **Session name** (such as `cube-front`) or enter your own. Two faces with the same name on the same host can share a session. The header and Option switcher show the configured name alongside the hostname.
-3. **Mouse** lets you drag pane borders. With it enabled, Option-drag copies a rectangular selection. Shift-drag still turns the cube. This sets the tmux mouse option on that session only. Leaving Mouse unchecked keeps ordinary drag-to-copy and leaves tmux's own settings alone.
-4. Click **Save**. The next time the face starts, CubeTerm creates the named session or reattaches to it. An open shell keeps running. At a local prompt, use `exit` to start the face again. Turning off **Use tmux** restores the saved startup command.
+1. [Install tmux](https://github.com/tmux/tmux/wiki/Installing) where the work runs. For a local session on a Mac with Homebrew, run `brew install tmux`. For SSH, install tmux on the server.
+2. Open **CubeTerm → Settings… → Face sessions** and check **Use tmux** on a face. Leave **SSH** blank for this Mac, or enter an SSH alias or `user@host`. Put custom ports, jump hosts and keys in your SSH config.
+3. Keep the suggested session name or choose one like `logs`. Click **Save** and turn to that face. If it already has a local shell open, finish your work and type `exit` at the local prompt to apply the change.
 
-With the default tmux bindings, press **Control-B** then **%** to split a pane, **[** for scrollback or **d** to detach. Use **Reconnect** in the header after detaching or losing SSH. **Shell** opens a local prompt once, skipping startup commands. Closing the last pane with `exit` ends the tmux session.
+CubeTerm creates the session or reattaches to the same name on that host. The header and Option switcher show the configured name. A simple `ssh user@host` startup command fills the SSH field automatically. Turn off **Use tmux** to restore the original command.
 
-Remote tmux can keep work running across SSH disconnects while the server and session remain alive. It does not keep the SSH connection open. Remote hosts need `tmux` on the SSH command path and must allow a terminal. CubeTerm uses the standard SSH prompts and waits for you to retry a failed connection.
+### Try two panes
+
+Press **Control-B**, release both keys, then press **%** (**Shift-5** on a US keyboard). You now have two shells side by side. Repeat the Control-B step before each shortcut below.
+
+| After Control-B | Action |
+| --- | --- |
+| `%` | Split left and right |
+| `"` | Split top and bottom |
+| Arrow key | Move to the next pane in that direction |
+| `z` | Zoom the current pane or restore the layout |
+| `[` | Browse tmux scrollback, then press `q` to return |
+| `d` | Detach and leave the session running |
+
+**Different shortcuts?** These are [tmux defaults](https://man.openbsd.org/tmux.1#DEFAULT_KEY_BINDINGS). Some configurations use `|` (Shift-backslash on a US keyboard) and `-` for the two splits. Inside tmux, run `tmux list-keys | grep split-window` to see your bindings, or run `tmux split-window -h` to split directly.
+
+**Mouse and copy.** Leave **Mouse** unchecked for normal drag-to-copy. Check it to enable tmux mouse support for that session, click between panes and drag dividers to resize. Option-drag copies a rectangular selection to the Mac clipboard. Shift-drag always turns the cube.
+
+**Reconnect.** Click **Reconnect** in the header after detaching or losing SSH. **Shell** opens a local prompt once, skipping startup commands. Use `exit` to close a pane. Closing the last pane ends the session. Remote tmux keeps the session on the server, but SSH can still time out.
 
 ## Install on another Mac
 

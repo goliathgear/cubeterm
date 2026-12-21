@@ -18,7 +18,7 @@
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:image" content="https://goliathgear.github.io/cubeterm/assets/obsidian-share.jpg?v=2">
   <link rel="icon" href="assets/icon.png">
-  <link rel="stylesheet" href="site.css?v=4">
+  <link rel="stylesheet" href="site.css?v=5">
   <script defer src="cube.js?v=5"></script>
   <script defer src="photos.js?v=1"></script>
 </head>
@@ -27,7 +27,7 @@
   <a class="brand" href="./"><img width="46" height="46" src="assets/icon.png" alt="">CubeTerm</a>
   <nav aria-label="Main">
     <a href="#photo-cube">Photo Cube</a>
-    <a href="#sessions">Sessions</a><a href="#shortcuts">Shortcuts</a>
+    <a href="#sessions">Sessions</a><a href="#tmux">tmux</a><a href="#shortcuts">Shortcuts</a>
     <a href="https://github.com/goliathgear/cubeterm/releases">Releases</a>
     <a class="git" href="https://github.com/goliathgear/cubeterm" aria-label="CubeTerm on GitHub"><svg width="21" height="21" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 .7a11.5 11.5 0 0 0-3.64 22.41c.58.11.79-.25.79-.56v-2.2c-3.21.7-3.89-1.36-3.89-1.36-.52-1.34-1.28-1.69-1.28-1.69-1.04-.72.08-.7.08-.7 1.16.08 1.77 1.18 1.77 1.18 1.03 1.76 2.7 1.25 3.36.96.1-.75.4-1.25.73-1.54-2.56-.29-5.25-1.28-5.25-5.71 0-1.26.45-2.3 1.18-3.1-.12-.29-.51-1.46.12-3.04 0 0 .97-.31 3.17 1.19a11.17 11.17 0 0 1 5.78 0c2.2-1.5 3.17-1.19 3.17-1.19.63 1.58.24 2.75.12 3.04.74.8 1.18 1.84 1.18 3.1 0 4.44-2.7 5.42-5.27 5.7.42.36.79 1.06.79 2.14v3.22c0 .31.21.68.8.56A11.5 11.5 0 0 0 12 .7Z"/></svg><span>GitHub</span></a>
   </nav>
@@ -106,17 +106,43 @@
       <div class="eyebrow">Session switcher</div>
       <h2>Find a shell by hostname.</h2>
       <p>Tap <kbd>⌥ Option</kbd> to see every open session. Pick a hostname and the cube turns straight to it. Your processes and scrollback stay where you left them.</p>
-      <p>CubeTerm starts one local shell. The other five faces wait until you bring them forward, even if you spin past them.</p>
+      <p>By default, CubeTerm starts one local shell. The other five faces wait until you bring them forward, even if you spin past them.</p>
     </div>
     <img loading="lazy" src="assets/sessions.png" width="800" height="754" alt="CubeTerm’s white Dice skin with a session list showing local and remote hostnames">
   </section>
   <section class="details settings wrap" id="settings">
-    <img loading="lazy" src="assets/settings.png?v=2" width="550" height="658" alt="CubeTerm Settings with Photo Cube selected, Edit Photos, scrollback, startup commands, and update controls">
+    <img loading="lazy" src="assets/settings.png?v=3" width="654" height="658" alt="CubeTerm Settings with a local tmux session named builds on Front and an SSH session named logs on Right">
     <div class="details-copy">
       <div class="eyebrow">Per-face commands</div>
       <h2>Turn to connect.</h2>
       <p>Give a face a startup command like <code>ssh staging</code>. The first time you turn to it, CubeTerm runs the command. Turn back later and you’re in the same session.</p>
       <p>Open Settings with <kbd>⌘ ,</kbd> to choose a skin, change the 2,000-line scrollback limit, or set up a command. Use SSH keys and leave passwords out of these fields.</p>
+    </div>
+  </section>
+  <section class="keys wrap tmux" id="tmux" aria-labelledby="tmux-title">
+    <div>
+      <div class="eyebrow">tmux · New in 0.8.0</div>
+      <h2 id="tmux-title">Pick up where you left off.</h2>
+      <p>Keep a build running on a server even if SSH drops. Click <strong>Reconnect</strong> to return to the same panes while the tmux session is still running.</p>
+      <ol>
+        <li><a href="https://github.com/tmux/tmux/wiki/Installing">Install tmux</a> on the server, or run <code>brew install tmux</code> on your Mac for local work.</li>
+        <li>In <strong>Settings → Face sessions</strong>, check <strong>Use tmux</strong>. Leave SSH blank for this Mac or enter an alias or <code>user@host</code>.</li>
+        <li>Name the session and click <strong>Save</strong>. The next time that face starts, CubeTerm creates or reopens the session.</li>
+      </ol>
+    </div>
+    <div>
+      <h3>Try your first split</h3>
+      <p>Press <kbd>Control</kbd> + <kbd>B</kbd>, release both keys, then press <kbd>%</kbd> (Shift-5 on a US keyboard). You now have two shells on one face.</p>
+      <dl>
+        <div><dt>After Control-B</dt><dd>Default key</dd></div>
+        <div><dt>Split left and right</dt><dd><kbd>%</kbd></dd></div>
+        <div><dt>Split top and bottom</dt><dd><kbd>&quot;</kbd></dd></div>
+        <div><dt>Switch panes</dt><dd><kbd>Arrow key</kbd></dd></div>
+        <div><dt>Zoom or restore a pane</dt><dd><kbd>z</kbd></dd></div>
+        <div><dt>Detach and keep working later</dt><dd><kbd>d</kbd></dd></div>
+      </dl>
+      <p>Custom shortcuts may use <kbd>|</kbd> and <kbd>-</kbd> for splits. <a href="https://github.com/goliathgear/cubeterm#try-two-panes">Check your bindings</a>.</p>
+      <p>Enable <strong>Mouse</strong> to drag pane dividers. Option-drag copies text. Shift-drag still turns the cube.</p>
     </div>
   </section>
   <section class="keys wrap" id="shortcuts">
