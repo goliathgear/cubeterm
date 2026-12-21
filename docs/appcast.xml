@@ -5,16 +5,16 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
         <title>CubeTerm</title>
         <sparkle:bundleIdentifier>local.cubeterm.app</sparkle:bundleIdentifier>
         <item>
-            <title>0.7.0</title>
-            <pubDate>Fri, 18 Dec 2026 20:40:44 -0800</pubDate>
-            <sparkle:version>11</sparkle:version>
-            <sparkle:shortVersionString>0.7.0</sparkle:shortVersionString>
+            <title>0.8.0</title>
+            <pubDate>Sun, 20 Dec 2026 16:44:08 -0800</pubDate>
+            <sparkle:version>12</sparkle:version>
+            <sparkle:shortVersionString>0.8.0</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
             <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
-            <enclosure url="https://github.com/goliathgear/cubeterm/releases/download/v0.7.0/CubeTerm-0.7.0-macOS-Apple-Silicon.dmg" length="10349717" type="application/octet-stream" sparkle:edSignature="wQ6maxqaR/VKEYaHPy2kNcy03wedSJfEYa5MMT44F3p7KNNcKcZPXMCc5rZo2MVWa+pfs4JOEeE/x+hvlwKiAA=="></enclosure>
+            <enclosure url="https://github.com/goliathgear/cubeterm/releases/download/v0.8.0/CubeTerm-0.8.0-macOS-Apple-Silicon.dmg" length="10367126" type="application/octet-stream" sparkle:edSignature="MCcnQsRA5lx1tAHeSdjo62JNzieH2bZOyS4Ffr4IPDEACF5IYIa686OO/yGZP2BdzChrxcu3msD7O2BT655ZDA=="></enclosure>
         </item>
     </channel>
 </rss><!-- sparkle-signatures:
-edSignature: VfrvhWhxis/I7q/PpVunfIOfzprF8hokeTopWzxyU0T3julrkfmxMhsq/iMTes4kb8RYLkVZvlmThVej6pIxAw==
+edSignature: INM6Rmx6S4eT3Jn1Wv+dkcssoPfioiOEio6XfVxIjnQ6RZYpLRKqkeN6GJmVXZYdfdOdlye1COIU63yijHUtBg==
 length: 1225
 -->
