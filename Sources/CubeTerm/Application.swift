@@ -328,7 +328,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             item.representedObject = direction
         }
         cube.addItem(.separator())
-        cube.addItem(withTitle: "Restart Exited Shell", action: #selector(restart), keyEquivalent: "").target = self
+        cube.addItem(withTitle: "Restart Exited Shell", action: #selector(restart), keyEquivalent: "r").target = self
         let windows = submenu("Window")
         let wide = windows.addItem(withTitle: "Toggle Wide Mode", action: #selector(CubeWindow.toggleWideMode(_:)),
                                    keyEquivalent: "\r")

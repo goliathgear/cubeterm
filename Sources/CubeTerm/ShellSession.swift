@@ -207,7 +207,7 @@ final class ShellSession: LocalProcessTerminalView {
             if rapidExits < 3 {
                 startShell(command)
             } else {
-                status = "Shell keeps exiting · Restart from Cube menu"
+                status = "Shell keeps exiting · Press ⌘R to retry"
             }
         }
         stateChanged?()
