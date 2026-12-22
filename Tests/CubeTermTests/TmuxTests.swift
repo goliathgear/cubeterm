@@ -214,11 +214,16 @@ final class TmuxTests: XCTestCase {
         try await waitFor("output past a screen") { self.text(shell).contains("00000123") }
         XCTAssertFalse(text(shell).contains("\n42\n"))
         let face = try XCTUnwrap(space.panels[.right])
-        let history = try XCTUnwrap(face.card.subviews.compactMap { $0 as? NSButton }.first { $0.title == "History" })
-        XCTAssertFalse(history.isHidden)
-        let point = history.convert(CGPoint(x: history.bounds.midX, y: history.bounds.midY), to: nil)
-        XCTAssertTrue(space.hitTest(point) === history)
-        history.performClick(nil)
+        XCTAssertFalse(face.card.subviews.contains { ($0 as? NSButton)?.title == "History" })
+        let menu = NSMenu()
+        window.installHistoryShortcut(in: menu)
+        XCTAssertTrue(menu.items.allSatisfy(\.isHidden))
+        let shortcut = try XCTUnwrap(NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: [.command, .shift],
+            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+            context: nil, characters: "H", charactersIgnoringModifiers: "H", isARepeat: false, keyCode: 4
+        ))
+        XCTAssertTrue(menu.performKeyEquivalent(with: shortcut))
         let panel = try XCTUnwrap(window.historyPanel)
         let board = NSPasteboard.withUniqueName()
         defer { board.releaseGlobally() }

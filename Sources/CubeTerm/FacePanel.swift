@@ -10,7 +10,6 @@ final class FacePanel: NSView {
     private let title = NSTextField(labelWithString: "")
     private let reconnect = NSButton(title: "Reconnect", target: nil, action: nil)
     private let localShell = NSButton(title: "Shell", target: nil, action: nil)
-    private let history = NSButton(title: "History", target: nil, action: #selector(CubeWindow.showTmuxHistory(_:)))
     var resume: ((Bool) -> Void)?
     private let hint = NSTextField(labelWithString: "Double-click to toggle width · Drag to copy · ⇧ drag to turn")
     private let material: FaceMaterial
@@ -57,14 +56,6 @@ final class FacePanel: NSView {
             button.isHidden = true
         }
         localShell.toolTip = "Open a local shell once, skipping startup commands"
-        history.controlSize = .small
-        history.isHidden = true
-        history.toolTip = "Browse and copy tmux history (⌘⇧H)"
-    }
-
-    override func viewDidMoveToWindow() {
-        super.viewDidMoveToWindow()
-        history.target = window
     }
 
     func applySkin(_ skin: CubeSkin) {
@@ -81,7 +72,7 @@ final class FacePanel: NSView {
         self.session = session
         session.setProcessOutputHandler { [dirty] in dirty.withLock { $0 = true } }
         applyScrollback(scrollback)
-        for view in [session, preview, indicator, title, hint, reconnect, localShell, history] { card.addSubview(view) }
+        for view in [session, preview, indicator, title, hint, reconnect, localShell] { card.addSubview(view) }
         applySkin(skin)
     }
 
@@ -100,7 +91,6 @@ final class FacePanel: NSView {
         indicator.frame = CGRect(x: 16, y: height - 23, width: 6, height: 6)
         reconnect.frame = CGRect(x: width - 104, y: height - 33, width: 94, height: 26)
         localShell.frame = CGRect(x: width - 161, y: height - 33, width: 56, height: 26)
-        history.frame = CGRect(x: width - 82, y: height - 33, width: 72, height: 26)
         title.frame = CGRect(x: 29, y: height - 30, width: max(1, width - 45), height: 18)
         layoutHint()
     }
@@ -124,23 +114,22 @@ final class FacePanel: NSView {
         resume?(button === localShell)
     }
 
-    func headerButton(at point: CGPoint, in view: NSView) -> NSButton? {
+    func recoveryButton(at point: CGPoint, in view: NSView) -> NSButton? {
+        guard !reconnect.isHidden else { return nil }
         let location = card.convert(point, from: view)
-        return [reconnect, localShell, history].first { !$0.isHidden && $0.frame.contains(location) }
+        return [reconnect, localShell].first { !$0.isHidden && $0.frame.contains(location) }
     }
 
     private func layoutHint() {
         let width = ceil(hint.fittingSize.width)
-        let right = history.isHidden ? card.bounds.width - 14 : history.frame.minX - 6
-        hint.frame = CGRect(x: right - width, y: card.bounds.height - 30, width: width, height: 18)
+        hint.frame = CGRect(x: card.bounds.width - 14 - width, y: card.bounds.height - 30, width: width, height: 18)
     }
 
     func showHint(_ visible: Bool) {
         hint.isHidden = !visible || hint.frame.minX < 175 || !reconnect.isHidden
         let right = !localShell.isHidden ? localShell.frame.minX - 6 :
             !reconnect.isHidden ? reconnect.frame.minX - 6 :
-            !hint.isHidden ? hint.frame.minX - 8 :
-            !history.isHidden ? history.frame.minX - 6 : card.bounds.width - 14
+            hint.isHidden ? card.bounds.width - 14 : hint.frame.minX - 8
         title.frame.size.width = max(1, right - title.frame.minX)
     }
 
@@ -153,7 +142,6 @@ final class FacePanel: NSView {
         title.stringValue = [session.sessionTitle, session.status].compactMap { $0 }.joined(separator: " · ")
         title.toolTip = title.stringValue
         reconnect.isHidden = !session.offersReconnect
-        history.isHidden = session.tmuxConnection == nil
         localShell.isHidden = reconnect.isHidden || session.startupTmux == nil
         reconnect.title = session.startupTmux == nil ? "Start Shell" : "Reconnect"
         reconnect.toolTip = session.startupTmux.map { "Connect to \($0.name) on \($0.destination.isEmpty ? "this Mac" : $0.destination)" }

@@ -66,7 +66,7 @@ final class TmuxHistoryPanel: NSPanel, NSTextViewDelegate {
         status.setContentHuggingPriority(.init(1), for: .horizontal)
         let help = NSButton(title: "", target: self, action: #selector(historyHelp))
         help.bezelStyle = .helpButton
-        help.toolTip = "Missing history in Claude Code or tmux?"
+        help.toolTip = "Help with missing scrollback"
         help.setAccessibilityLabel("Help with missing scrollback")
         let bar = NSStackView(views: [find, refresh, status, copyButton, help])
         bar.distribution = .fill
@@ -87,11 +87,13 @@ final class TmuxHistoryPanel: NSPanel, NSTextViewDelegate {
 
     @objc private func historyHelp() {
         let alert = NSAlert()
-        alert.messageText = "Missing part of a conversation?"
+        alert.messageText = "Missing terminal output?"
         alert.informativeText = """
-        Fullscreen apps can keep older messages outside tmux. In Claude Code, press Control-O, release it, then press [ to write the transcript to scrollback. Leave it open and click Refresh here. Press Esc in Claude when you’re done.
+        History shows a snapshot of the active tmux pane. Click Refresh to see newer output.
 
-        History reads the active pane in the configured tmux session. The server’s history-limit controls how many older rows it keeps. CubeTerm can’t recover rows that tmux has discarded.
+        Some fullscreen apps keep older output in their own history. Check the app’s scrollback or export options for missing text.
+
+        The tmux server’s history-limit controls how many older rows it keeps. CubeTerm can’t recover rows that tmux has discarded.
         """
         alert.beginSheetModal(for: self)
     }

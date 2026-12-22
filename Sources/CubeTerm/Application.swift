@@ -110,7 +110,7 @@ final class CubeWindow: NSWindow {
             workspace.prepareForTyping()
             guard let face = workspace.projection.face(at: point()) else { return }
             if blockSelection && (face != workspace.pose.front || workspace.projection.header.contains(point())) { break }
-            if face == workspace.pose.front, workspace.panels[face]?.headerButton(at: point(), in: workspace) != nil {
+            if face == workspace.pose.front, workspace.panels[face]?.recoveryButton(at: point(), in: workspace) != nil {
                 super.sendEvent(event)
                 return
             }
@@ -216,6 +216,14 @@ final class CubeWindow: NSWindow {
     @objc func switchSession(_ sender: Any?) {
         guard press == nil else { return }
         workspace?.toggleSessionSwitcher()
+    }
+
+    func installHistoryShortcut(in menu: NSMenu) {
+        let history = menu.addItem(withTitle: "tmux History…", action: #selector(showTmuxHistory(_:)), keyEquivalent: "H")
+        history.target = self
+        history.keyEquivalentModifierMask = [.command, .shift]
+        history.isHidden = true
+        history.allowsKeyEquivalentWhenHidden = true
     }
 
     override func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
@@ -338,9 +346,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         edit.addItem(withTitle: "Select All", action: #selector(NSResponder.selectAll(_:)), keyEquivalent: "a")
         let cube = submenu("Cube")
         cube.addItem(withTitle: "Switch Session…", action: #selector(CubeWindow.switchSession(_:)), keyEquivalent: "")
-        let history = cube.addItem(withTitle: "tmux History…", action: #selector(CubeWindow.showTmuxHistory(_:)), keyEquivalent: "H")
-        history.target = window
-        history.keyEquivalentModifierMask = [.command, .shift]
+        window?.installHistoryShortcut(in: cube)
         cube.addItem(.separator())
         for direction in Turn.allCases {
             let item = cube.addItem(withTitle: "Turn \(direction.rawValue.capitalized)", action: #selector(turn(_:)),

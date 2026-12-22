@@ -89,7 +89,7 @@ Press **Control-B**, release both keys, then press **%** (**Shift-5** on a US ke
 
 ### Copy through the prompt in tmux
 
-On a face configured with **Use tmux**, click **History** in the header or press **⌘⇧H**. CubeTerm opens a read-only snapshot of the active pane in the named session. Output can keep streaming while you browse.
+On a face configured with **Use tmux**, press **⌘⇧H** to open History. This read-only snapshot shows the active pane in the named session. Output can keep streaming while you browse.
 
 1. Scroll up or press **⌘F** to find the text you need.
 2. Click the first character you want. A mint marker shows where the copy will start.
@@ -97,7 +97,7 @@ On a face configured with **Use tmux**, click **History** in the header or press
 
 Click **Refresh** for newer output. History rejoins wrapped lines and includes the page saved when a fullscreen app started. You can still select text below the cursor, such as a footer, by dragging. **Copy to Prompt** stops on the cursor row.
 
-**Missing Claude Code messages?** [Claude Code’s fullscreen renderer](https://code.claude.com/docs/en/fullscreen#search-and-review-the-conversation) keeps earlier messages inside Claude. At the Claude prompt, press **Control-O**, release it, then press **[** to write the expanded transcript to scrollback. Wait for it to appear and click **Refresh** in History while the transcript is open. Press **Esc** in Claude to return to the prompt. CubeTerm never sends these keys for you.
+Some fullscreen apps keep older output in their own history. If text is missing from tmux, check the app’s scrollback or export options.
 
 The History title bar shows how many rows tmux retained and the pane’s `history-limit`. **Current screen** means tmux has no older rows for this pane. You can still copy the visible text. If tmux can’t report the cursor position, CubeTerm retries with a plain capture and offers **Copy to End**. History shows the newest 8 MB and cannot recover rows tmux already discarded. The tmux limit is separate from CubeTerm’s regular shell scrollback setting.
 
