@@ -87,6 +87,18 @@ Press **Control-B**, release both keys, then press **%** (**Shift-5** on a US ke
 
 **Reconnect.** Click **Reconnect** in the header after detaching or losing SSH. **Shell** opens a local prompt once, skipping startup commands. Use `exit` to close a pane. Closing the last pane ends the session. Remote tmux keeps the session on the server, but SSH can still time out.
 
+### Copy through the prompt in tmux
+
+On a face configured with **Use tmux**, click **History** in the header or press **⌘⇧H**. CubeTerm opens a read-only snapshot of the active pane in the named session. Output can keep streaming while you browse.
+
+1. Scroll up or press **⌘F** to find the text you need.
+2. Click the first character you want. A mint marker shows where the copy will start.
+3. Click **Copy to Prompt** to copy everything from there through the cursor row at the time of the snapshot. For a shorter selection, just drag across the text. Both go straight to the Mac clipboard.
+
+Click **Refresh** for newer output. The snapshot rejoins lines wrapped by tmux and excludes neighboring panes. The server’s tmux `history-limit` determines how far back you can go. CubeTerm shows the newest 8 MB of very large histories.
+
+For remote faces CubeTerm uses a private OpenSSH control socket per connection. Reading history needs a second channel on that connection. If the server restricts channels, the shell stays connected and you can still use **Control-B** then **[** for tmux copy mode. Regular scrolling, tmux key bindings and the **Mouse** setting stay unchanged.
+
 ## Install on another Mac
 
 CubeTerm runs on Apple silicon with macOS 14 or newer. Download the signed, notarized disk image from [GitHub Releases](https://github.com/goliathgear/cubeterm/releases/latest).

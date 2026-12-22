@@ -232,7 +232,7 @@ final class WorkspaceView: NSView {
         if let sessionSwitcher { return sessionSwitcher.hitTest(local) ?? self }
         guard let face = projection.face(at: local) else { return nil }
         guard face == pose.front, !moved, !isSettling else { return self }
-        if let button = panels[face]?.recoveryButton(at: local, in: self) { return button }
+        if let button = panels[face]?.headerButton(at: local, in: self) { return button }
         let terminal = current
         return terminal.hitTest(terminal.superview!.convert(local, from: self)) ?? self
     }

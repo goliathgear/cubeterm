@@ -1,0 +1,185 @@
+import AppKit
+
+/// A plain-text snapshot stays still while the pane keeps producing output.
+@MainActor
+final class TmuxHistoryPanel: NSPanel, NSTextViewDelegate {
+    private weak var connection: TmuxConnection?
+    private var load: Task<Void, Never>?
+    private let scroll = NSScrollView()
+    let text = HistoryTextView()
+    private let status = NSTextField(labelWithString: "")
+    private let refresh = NSButton(title: "Refresh", target: nil, action: #selector(reload))
+    private let copyButton = NSButton(title: "Copy to Prompt", target: nil, action: #selector(copyToPrompt))
+
+    init() {
+        let size = NSSize(width: 780, height: 540)
+        super.init(contentRect: NSRect(origin: .zero, size: size),
+                   styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
+        isReleasedWhenClosed = false
+        hidesOnDeactivate = false
+        contentMinSize = NSSize(width: 570, height: 230)
+        scroll.hasVerticalScroller = true
+        scroll.autohidesScrollers = true
+        scroll.frame = NSRect(x: 0, y: 52, width: size.width, height: size.height - 52)
+        scroll.autoresizingMask = [.width, .height]
+        text.frame = NSRect(origin: .zero, size: scroll.contentSize)
+        text.minSize = .zero
+        text.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
+        text.isVerticallyResizable = true
+        text.isHorizontallyResizable = false
+        text.autoresizingMask = [.width]
+        text.textContainer?.widthTracksTextView = true
+        text.textContainerInset = NSSize(width: 12, height: 12)
+        text.isRichText = false
+        text.isEditable = false
+        text.isSelectable = true
+        text.usesFindBar = true
+        text.font = .monospacedSystemFont(ofSize: 14, weight: .regular)
+        text.textColor = .white
+        text.backgroundColor = ShellSession.background
+        text.setAccessibilityLabel("tmux pane history")
+        text.delegate = self
+        scroll.documentView = text
+        contentView?.addSubview(scroll)
+
+        let find = NSButton(image: NSImage(systemSymbolName: "magnifyingglass", accessibilityDescription: "Find")!,
+                            target: self, action: #selector(showFind))
+        find.toolTip = "Find in history (⌘F)"
+        refresh.target = self
+        refresh.toolTip = "Replace this snapshot with the latest pane history"
+        copyButton.target = self
+        copyButton.toolTip = "Copy from the start of the selection through the prompt"
+        copyButton.bezelColor = NSColor(srgbRed: 0.04, green: 0.42, blue: 0.33, alpha: 1)
+        status.font = .systemFont(ofSize: 12)
+        status.textColor = .secondaryLabelColor
+        status.maximumNumberOfLines = 2
+        status.lineBreakMode = .byWordWrapping
+        status.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        status.setContentHuggingPriority(.init(1), for: .horizontal)
+        let bar = NSStackView(views: [find, refresh, status, copyButton])
+        bar.distribution = .fill
+        bar.spacing = 10
+        bar.translatesAutoresizingMaskIntoConstraints = false
+        let content = contentView!
+        content.addSubview(bar)
+        NSLayoutConstraint.activate([
+            bar.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 12),
+            bar.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -12),
+            bar.centerYAnchor.constraint(equalTo: content.bottomAnchor, constant: -26)
+        ])
+        center()
+    }
+
+    func show(_ connection: TmuxConnection, title: String) {
+        self.connection = connection
+        self.title = "tmux History — \(title)"
+        subtitle = ""
+        text.string = ""
+        makeKeyAndOrderFront(nil)
+        makeFirstResponder(text)
+        reload()
+    }
+
+    override func close() {
+        load?.cancel()
+        load = nil
+        connection = nil
+        text.string = ""
+        super.close()
+    }
+
+    @objc func reload() {
+        load?.cancel()
+        guard let connection else {
+            status.stringValue = "Session disconnected. Reconnect on the cube and reopen History."
+            return
+        }
+        refresh.isEnabled = false
+        copyButton.isEnabled = false
+        status.stringValue = "Reading pane history…"
+        load = Task { [weak self] in
+            let result = try? await connection.capture()
+            guard !Task.isCancelled, let self else { return }
+            self.refresh.isEnabled = true
+            if let result {
+                self.subtitle = result.truncated ? "Showing the most recent 8 MB" : ""
+                self.text.string = result.text
+                let end = NSRange(location: (result.text as NSString).length, length: 0)
+                self.text.setSelectedRange(end)
+                self.text.scrollRangeToVisible(end)
+                self.status.stringValue = result.text.isEmpty ? "The pane is empty." : Self.hint
+                self.makeFirstResponder(self.text)
+            } else {
+                self.status.stringValue = "Couldn’t read the pane. Check the connection and try Refresh."
+            }
+            self.updateButton()
+        }
+    }
+
+    private static let hint = "Click a starting point, then Copy to Prompt. Drag to copy a selection."
+
+    private func updateButton() {
+        copyButton.isEnabled = refresh.isEnabled && text.selectedRange().location < (text.string as NSString).length
+    }
+
+    func textViewDidChangeSelection(_ notification: Notification) {
+        text.needsDisplay = true
+        updateButton()
+        if !text.string.isEmpty && refresh.isEnabled { status.stringValue = Self.hint }
+    }
+
+    @objc func copyToPrompt() {
+        guard copyButton.isEnabled else { return }
+        let start = text.selectedRange().location
+        text.setSelectedRange(NSRange(location: start, length: (text.string as NSString).length - start))
+        text.copySelection()
+        status.stringValue = "Copied through the prompt."
+    }
+
+    @objc private func showFind() {
+        let item = NSMenuItem()
+        item.tag = NSTextFinder.Action.showFindInterface.rawValue
+        text.performTextFinderAction(item)
+    }
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if event.modifierFlags.intersection([.command, .control, .option, .shift]) == .command,
+           event.charactersIgnoringModifiers == "f" {
+            showFind()
+            return true
+        }
+        return super.performKeyEquivalent(with: event)
+    }
+
+    override func cancelOperation(_ sender: Any?) { close() }
+}
+
+@MainActor
+final class HistoryTextView: NSTextView {
+    var pasteboard = NSPasteboard.general
+
+    // Read-only NSTextViews normally hide the insertion point. Mark the exact
+    // start of a pending Copy to Prompt even when focus moves to the button.
+    override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+        let range = selectedRange()
+        guard let window, range.length == 0, range.location < (string as NSString).length else { return }
+        let rect = firstRect(forCharacterRange: range, actualRange: nil)
+        var mark = convert(window.convertFromScreen(rect), from: nil)
+        mark.size.width = 2
+        NSColor.systemMint.setFill()
+        mark.fill()
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        super.mouseDown(with: event)
+        copySelection()
+    }
+
+    func copySelection() {
+        let range = selectedRange()
+        guard range.length > 0 else { return }
+        pasteboard.clearContents()
+        pasteboard.setString((string as NSString).substring(with: range), forType: .string)
+    }
+}

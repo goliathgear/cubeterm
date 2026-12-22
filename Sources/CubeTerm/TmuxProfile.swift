@@ -57,9 +57,17 @@ struct TmuxProfile: Equatable {
             args += [";", "set-option", "-t", name, "mouse", "on"]
         }
         guard !destination.isEmpty else { return args }
-        // OpenSSH passes the remote command through a shell. No free-form
-        // command text enters this string, and the separator belongs to tmux.
-        let command = (["tmux"] + args).map { "'\($0)'" }.joined(separator: " ")
-        return ["-t", "--", destination, command]
+        return ["-t", "--", destination, Self.remoteCommand(args)]
+    }
+
+    // Match the session exactly. A missing "work" must never read "work-prod".
+    // Join soft wraps, stop on the underlying pane's cursor row and write only
+    // to stdout, leaving tmux's paste buffers and copy mode alone.
+    var captureArguments: [String] {
+        ["capture-pane", "-p", "-J", "-t", "=\(name):", "-S", "-", "-E", "#{cursor_y}"]
+    }
+
+    static func remoteCommand(_ arguments: [String]) -> String {
+        (["tmux"] + arguments).map { "'" + $0.replacingOccurrences(of: "'", with: "'\\''") + "'" }.joined(separator: " ")
     }
 }

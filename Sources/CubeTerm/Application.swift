@@ -3,6 +3,7 @@ import AppKit
 @MainActor
 final class CubeWindow: NSWindow {
     var workspace: WorkspaceView? { contentView as? WorkspaceView }
+    private(set) var historyPanel: TmuxHistoryPanel?
     private var optionKey: UInt16?
     private enum Press {
         case terminal(ShellSession, NSEvent)
@@ -109,7 +110,7 @@ final class CubeWindow: NSWindow {
             workspace.prepareForTyping()
             guard let face = workspace.projection.face(at: point()) else { return }
             if blockSelection && (face != workspace.pose.front || workspace.projection.header.contains(point())) { break }
-            if face == workspace.pose.front, workspace.panels[face]?.recoveryButton(at: point(), in: workspace) != nil {
+            if face == workspace.pose.front, workspace.panels[face]?.headerButton(at: point(), in: workspace) != nil {
                 super.sendEvent(event)
                 return
             }
@@ -217,6 +218,23 @@ final class CubeWindow: NSWindow {
         workspace?.toggleSessionSwitcher()
     }
 
+    override func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        if menuItem.action == #selector(showTmuxHistory(_:)) {
+            return (NSApp.keyWindow == nil || isKeyWindow) && workspace?.current.tmuxConnection != nil &&
+                workspace?.sessionSwitcher == nil
+        }
+        return super.validateMenuItem(menuItem)
+    }
+
+    @objc func showTmuxHistory(_ sender: Any?) {
+        guard let workspace, press == nil, !workspace.isDragging, workspace.sessionSwitcher == nil else { return }
+        workspace.prepareForTyping()
+        guard let connection = workspace.current.tmuxConnection else { return }
+        let panel = historyPanel ?? TmuxHistoryPanel()
+        historyPanel = panel
+        panel.show(connection, title: workspace.current.sessionTitle)
+    }
+
     @objc func toggleWideMode(_ sender: Any?) {
         guard press == nil else { return }
         workspace?.toggleWideMode()
@@ -231,7 +249,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.appearance = NSAppearance(named: .darkAqua)
-        NSApp.mainMenu = makeMenu()
         let available = NSScreen.main?.visibleFrame.size ?? CGSize(width: 1000, height: 800)
         let height = min(940, available.height * 0.98, available.width * 0.98 / 1.06)
         let size = CGSize(width: round(height * 1.06), height: round(height))
@@ -241,6 +258,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         window.contentView = workspace
         window.center()
         self.window = window
+        NSApp.mainMenu = makeMenu()
         window.makeKeyAndOrderFront(nil)
         workspace.start()
         updates.startIfConfigured()
@@ -251,6 +269,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func applicationWillTerminate(_ notification: Notification) { window?.workspace?.stop() }
 
     func windowWillClose(_ notification: Notification) {
+        window?.historyPanel?.close()
         window?.workspace?.stop()
         settings?.close()
     }
@@ -319,6 +338,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         edit.addItem(withTitle: "Select All", action: #selector(NSResponder.selectAll(_:)), keyEquivalent: "a")
         let cube = submenu("Cube")
         cube.addItem(withTitle: "Switch Session…", action: #selector(CubeWindow.switchSession(_:)), keyEquivalent: "")
+        let history = cube.addItem(withTitle: "tmux History…", action: #selector(CubeWindow.showTmuxHistory(_:)), keyEquivalent: "H")
+        history.target = window
+        history.keyEquivalentModifierMask = [.command, .shift]
         cube.addItem(.separator())
         for direction in Turn.allCases {
             let item = cube.addItem(withTitle: "Turn \(direction.rawValue.capitalized)", action: #selector(turn(_:)),

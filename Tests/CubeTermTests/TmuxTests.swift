@@ -142,12 +142,12 @@ final class TmuxTests: XCTestCase {
         XCTAssertEqual(shell.sessionTitle, SessionHost.local)
     }
 
-    func testNativeTmuxPanesMouseRotationAndReconnect() async throws {
+    private func isolatedTmux() throws -> (StartupCommands, ShellCommand) {
         guard let tmux = TmuxProfile.findExecutable() else { throw XCTSkip("tmux is not installed") }
         // Keep the socket, server, commands and configuration independent of the user's tmux.
         let root = URL(fileURLWithPath: "/tmp/ct-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
-        defer { try? FileManager.default.removeItem(at: root) }
+        addTeardownBlock { try? FileManager.default.removeItem(at: root) }
         let socket = root.appendingPathComponent("sock").path
         let config = root.appendingPathComponent("config")
         try "set -g default-shell /bin/sh\nset -g default-command 'exec /bin/sh'\n".write(to: config, atomically: true, encoding: .utf8)
@@ -156,7 +156,7 @@ final class TmuxTests: XCTestCase {
         try "#!/bin/sh\nexec '\(executable)' -S \(socket) -f \(config.path) \"$@\"\n"
             .write(to: client, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: client.path)
-        defer {
+        addTeardownBlock {
             let cleanup = Process()
             cleanup.executableURL = client
             cleanup.arguments = ["kill-server"]
@@ -169,6 +169,18 @@ final class TmuxTests: XCTestCase {
         let ssh = root.appendingPathComponent("ssh")
         try """
         #!/bin/sh
+        case "$1" in
+            -o)
+                [ "$2" = ControlMaster=yes ] && [ "$4" = ControlPersist=no ] && [ "$5" = -S ] || exit 1
+                printf %s "$6" > '\(root.path)/socket'
+                shift 6 ;;
+            -T)
+                [ "$3" = /dev/null ] && [ "$4" = -S ] && [ "$5" = "$(cat '\(root.path)/socket')" ] || exit 1
+                [ "$7" = BatchMode=yes ] && [ "$9" = ProxyCommand=/usr/bin/false ] || exit 1
+                shift 9
+                set -- -t "$@" ;;
+            *) exit 1 ;;
+        esac
         [ "$1" = -t ] && [ "$2" = -- ] && [ "$3" = ops@lab.invalid ] || exit 1
         PATH=\(root.path):$PATH exec /bin/sh -c "$4"
         """.write(to: ssh, atomically: true, encoding: .utf8)
@@ -176,6 +188,114 @@ final class TmuxTests: XCTestCase {
         let right = try XCTUnwrap(TmuxProfile(face: .right, name: "other", destination: "ops@lab.invalid", mouse: false))
         let commands = try XCTUnwrap(StartupCommands([.front: "echo UNWANTED"], tmux: [.front: front, .right: right]))
         let command = ShellCommand(path: "/bin/sh", login: false, tmuxPath: { client.path }, sshPath: ssh.path)
+        return (commands, command)
+    }
+
+    func testHistoryThroughPromptOverSSHAndRefresh() async throws {
+        let (commands, command) = try isolatedTmux()
+        let (window, space) = try start(commands, command)
+        defer { window.historyPanel?.close(); space.stop(); window.orderOut(nil) }
+        try await waitFor("local tmux") { self.text(space.current).contains("[work]") }
+        space.rotate(.right)
+        space.prepareForTyping()
+        let shell = space.current
+        try await waitFor("remote tmux") { self.text(shell).contains("[other]") }
+        let pid = shell.process.shellPid
+        shell.send(txt: "PS1='READY> '; seq 1 240; printf '%0200d\\n' 123\r")
+        try await waitFor("output past a screen") { self.text(shell).contains("00000123") }
+        XCTAssertFalse(text(shell).contains("\n42\n"))
+        let face = try XCTUnwrap(space.panels[.right])
+        let history = try XCTUnwrap(face.card.subviews.compactMap { $0 as? NSButton }.first { $0.title == "History" })
+        XCTAssertFalse(history.isHidden)
+        let point = history.convert(CGPoint(x: history.bounds.midX, y: history.bounds.midY), to: nil)
+        XCTAssertTrue(space.hitTest(point) === history)
+        history.performClick(nil)
+        let panel = try XCTUnwrap(window.historyPanel)
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        panel.text.pasteboard = board
+        try await waitFor("history") { panel.text.string.contains("\n42\n") }
+        let snapshot = panel.text.string as NSString
+        let start = snapshot.range(of: "\n42\n").location + 1
+        let expected = (42...240).map(String.init).joined(separator: "\n") +
+            "\n" + String(repeating: "0", count: 197) + "123\nREADY> "
+        XCTAssertEqual(snapshot.substring(from: start), expected)
+        panel.text.setSelectedRange(NSRange(location: start, length: 0))
+        panel.copyToPrompt()
+        XCTAssertEqual(board.string(forType: .string), expected)
+        shell.send(txt: "echo NEXT-$((6*7))\r")
+        try await waitFor("live pane output") { self.text(shell).contains("NEXT-42") }
+        XCTAssertEqual(panel.text.string, snapshot as String)
+        panel.reload()
+        try await waitFor("refresh") { panel.text.string.contains("NEXT-42") }
+        XCTAssertEqual(shell.process.shellPid, pid)
+        XCTAssertEqual(board.string(forType: .string), expected)
+        panel.close()
+        XCTAssertTrue(panel.text.string.isEmpty)
+    }
+
+    func testLargeHistoryKeepsCompleteRecentRowsThroughPrompt() throws {
+        let pipe = Pipe()
+        try pipe.fileHandleForWriting.write(contentsOf: Data("long earlier line\nlast row\nready> \n".utf8))
+        try pipe.fileHandleForWriting.close()
+        let snapshot = try TmuxConnection.Snapshot(reading: pipe.fileHandleForReading, limit: 21)
+        XCTAssertTrue(snapshot.truncated)
+        XCTAssertEqual(snapshot.text, "last row\nready> ")
+    }
+
+    func testHistoryUsesPrivateSocketPerConnection() throws {
+        let profile = try XCTUnwrap(TmuxProfile(face: .front, name: "work", destination: "test.invalid", mouse: true))
+        var first: TmuxConnection? = TmuxConnection(profile: profile, executable: "/usr/bin/ssh")
+        let second = TmuxConnection(profile: profile, executable: "/usr/bin/ssh")
+        let socket = try XCTUnwrap(first?.socket)
+        XCTAssertNotEqual(socket, second.socket)
+        let directory = (socket as NSString).deletingLastPathComponent
+        let attributes = try FileManager.default.attributesOfItem(atPath: directory)
+        XCTAssertEqual(attributes[.posixPermissions] as? Int, 0o700)
+        first = nil
+        XCTAssertFalse(FileManager.default.fileExists(atPath: directory))
+    }
+
+    func testHistorySelectionAndMissingSession() async throws {
+        let (commands, command) = try isolatedTmux()
+        let (window, space) = try start(commands, command)
+        defer { window.historyPanel?.close(); space.stop(); window.orderOut(nil) }
+        try await waitFor("local tmux") { self.text(space.current).contains("[work]") }
+        let profile = try XCTUnwrap(TmuxProfile(face: .front, name: "wor", destination: "", mouse: false))
+        let missing = TmuxConnection(profile: profile, executable: try XCTUnwrap(command.tmuxPath()))
+        do {
+            _ = try await missing.capture()
+            XCTFail("A session prefix must not match another session")
+        } catch TmuxConnection.CaptureError.unavailable {}
+        window.showTmuxHistory(nil)
+        let panel = try XCTUnwrap(window.historyPanel)
+        let text = panel.text
+        try await waitFor("local history") { !text.string.isEmpty }
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        text.pasteboard = board
+        text.string = "🍏 café\nhello world\n\nlast > "
+        let line = (text.string as NSString).range(of: "hello")
+        func mouse(_ type: NSEvent.EventType, at index: Int) throws -> NSEvent {
+            let rect = text.firstRect(forCharacterRange: NSRange(location: index, length: 0), actualRange: nil)
+            let point = panel.convertPoint(fromScreen: CGPoint(x: rect.minX + 1, y: rect.midY))
+            return try XCTUnwrap(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: panel.windowNumber,
+                context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
+        }
+        NSApp.postEvent(try mouse(.leftMouseUp, at: NSMaxRange(line)), atStart: true)
+        NSApp.postEvent(try mouse(.leftMouseDragged, at: NSMaxRange(line)), atStart: true)
+        text.mouseDown(with: try mouse(.leftMouseDown, at: line.location))
+        XCTAssertEqual(board.string(forType: .string), "hello")
+        NSApp.postEvent(try mouse(.leftMouseUp, at: line.location + 1), atStart: true)
+        text.mouseDown(with: try mouse(.leftMouseDown, at: line.location + 1))
+        XCTAssertEqual(board.string(forType: .string), "hello")
+        panel.copyToPrompt()
+        XCTAssertEqual(board.string(forType: .string), "ello world\n\nlast > ")
+    }
+
+    func testNativeTmuxPanesMouseRotationAndReconnect() async throws {
+        let (commands, command) = try isolatedTmux()
         let (window, space) = try start(commands, command)
         defer { space.stop(); window.orderOut(nil) }
         let shell = space.current
@@ -194,6 +314,8 @@ final class TmuxTests: XCTestCase {
             return first.firstIndex(of: "│").map { first.distance(from: first.startIndex, to: $0) }
         }
         try await waitFor("split panes") { divider() != nil }
+        let activePane = try await XCTUnwrap(shell.tmuxConnection).capture()
+        XCTAssertFalse(activePane.text.contains("KEEP-42"), "History must exclude the neighboring pane")
         let initialColumn = try XCTUnwrap(divider())
         let cell = try XCTUnwrap(shell.cellDimension)
         func event(_ type: NSEvent.EventType, _ col: Int, _ row: Int = 3, flags: NSEvent.ModifierFlags = []) throws {

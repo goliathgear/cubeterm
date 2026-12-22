@@ -42,6 +42,7 @@ final class ShellSession: LocalProcessTerminalView {
     var startupCommand: String?
     var startupTmux: TmuxProfile?
     private(set) var activeTmux: TmuxProfile?
+    private(set) var tmuxConnection: TmuxConnection?
     private var launchCommand: ShellCommand?
     private var startedAt: TimeInterval = 0
     private var rapidExits = 0
@@ -116,6 +117,7 @@ final class ShellSession: LocalProcessTerminalView {
         // and disarm automatic restarts before the exit callback arrives.
         guard launchCommand != nil else { return }
         launchCommand = nil
+        tmuxConnection = nil
         let pid = process.shellPid
         if pid > 0 { Darwin.kill(pid, SIGHUP) }
         if process.running { terminate() }
@@ -160,7 +162,9 @@ final class ShellSession: LocalProcessTerminalView {
             }
             env.removeValue(forKey: "TMUX")
             env.removeValue(forKey: "TMUX_PANE")
-            startProcess(executable: executable, args: profile.arguments,
+            let connection = TmuxConnection(profile: profile, executable: executable)
+            tmuxConnection = connection
+            startProcess(executable: executable, args: connection.arguments,
                          environment: env.map { "\($0.key)=\($0.value)" }, currentDirectory: home)
             return
         }
@@ -190,6 +194,7 @@ final class ShellSession: LocalProcessTerminalView {
     override func processTerminated(_ source: LocalProcess, exitCode: Int32?) {
         super.processTerminated(source, exitCode: exitCode)
         observation = nil
+        tmuxConnection = nil
         if activeTmux != nil {
             // Detach, network failure and a closed last pane all leave the
             // client stopped. Never retry credentials or restart a server in a loop.
@@ -215,6 +220,7 @@ final class ShellSession: LocalProcessTerminalView {
 
     override func processFailedToStart(_ source: LocalProcess, error: LocalProcessError) {
         super.processFailedToStart(source, error: error)
+        tmuxConnection = nil
         status = "Launch failed"
         stateChanged?()
     }
