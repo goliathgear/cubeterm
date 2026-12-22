@@ -38,28 +38,66 @@ final class TmuxConnection: Sendable {
     struct Snapshot {
         let text: String
         let truncated: Bool
+        let alternateScreen: Bool
+        let historyRows: Int?
+        let historyLimit: Int?
+        let utf16AfterPrompt: Int
 
         // Bound both memory and TextKit layout work on a high-volume server.
         // Keep the prompt end and tell the reader when older rows were omitted.
         init(reading handle: FileHandle, limit: Int = 8 * 1024 * 1024) throws {
             var data = Data()
             var trimmed = false
+            // Allow space for the three screen-sized sections after the history.
+            let bufferLimit = limit + 4 * 1024 * 1024
             while let chunk = try handle.read(upToCount: 65536), !chunk.isEmpty {
                 try Task.checkCancellation()
                 data.append(chunk)
-                if data.count > limit + 1024 * 1024 {
-                    data = Data(data.suffix(limit))
+                if data.count > bufferLimit + 1024 * 1024 {
+                    data = Data(data.suffix(bufferLimit))
                     trimmed = true
                 }
             }
-            // capture-pane terminates its last row with a newline, even at a prompt.
-            if data.last == 10 { data.removeLast() }
-            truncated = trimmed || data.count > limit
-            var tail = data.suffix(limit)
-            if truncated, let newline = tail.firstIndex(of: 10) {
+            let parts = data.split(separator: TmuxProfile.recordSeparator, omittingEmptySubsequences: false)
+            guard parts.count == 4, let headerEnd = parts[1].firstIndex(of: 10),
+                  parts[2].first == 10, parts[3].first == 10 else { throw CaptureError.unavailable }
+            let fields = String(decoding: parts[1][..<headerEnd], as: UTF8.self)
+                .split(separator: ":", omittingEmptySubsequences: false)
+            guard fields.count == 3 else { throw CaptureError.unavailable }
+            alternateScreen = fields[0] == "1"
+            historyRows = Int(fields[1])
+            historyLimit = Int(fields[2])
+            let live = parts[1][(headerEnd + 1)...]
+            // capture-pane adds a newline even when the prompt has none.
+            let prompt = parts[2].dropFirst().dropLast()
+            guard parts[0].suffix(live.count) == live, live.starts(with: prompt) else {
+                throw CaptureError.unavailable
+            }
+
+            // During alternate-screen use tmux exposes the old scrollback
+            // followed by the live screen. The final page of normal output is
+            // held separately. Restore it between the two, exactly once.
+            var history = Data(parts[0].dropLast(live.count))
+            if alternateScreen {
+                var saved = parts[3].dropFirst()
+                while saved.last == 10 { saved = saved.dropLast() }
+                if !saved.isEmpty {
+                    history.append(saved)
+                    history.append(10)
+                }
+            }
+            var screen = live
+            while screen.count > prompt.count && screen.last == 10 { screen = screen.dropLast() }
+            history.append(screen)
+            truncated = trimmed || history.count > limit
+            var tail = history.suffix(limit)
+            if tail.startIndex > history.startIndex, history[tail.startIndex - 1] != 10,
+               let newline = tail.firstIndex(of: 10) {
                 tail = tail.suffix(from: newline + 1)
             }
             text = String(decoding: tail, as: UTF8.self)
+            let below = screen.dropFirst(prompt.count).suffix(tail.count)
+            utf16AfterPrompt = String(decoding: below, as: UTF8.self).utf16.count
         }
     }
 

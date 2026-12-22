@@ -60,11 +60,26 @@ struct TmuxProfile: Equatable {
         return ["-t", "--", destination, Self.remoteCommand(args)]
     }
 
-    // Match the session exactly. A missing "work" must never read "work-prod".
-    // Join soft wraps, stop on the underlying pane's cursor row and write only
-    // to stdout, leaving tmux's paste buffers and copy mode alone.
+    // One tmux command list keeps all captures on the same active pane. The
+    // record separator is a control character, never a printable pane cell.
+    static let recordSeparator: UInt8 = 0x1e
+
     var captureArguments: [String] {
-        ["capture-pane", "-p", "-J", "-t", "=\(name):", "-S", "-", "-E", "#{cursor_y}"]
+        // Exact match so a missing "work" never reads "work-prod".
+        let target = "=\(name):"
+        let capture = ["capture-pane", "-p", "-J", "-t", target]
+        func boundary(_ metadata: String = "") -> [String] {
+            [";", "display-message", "-p", "-t", target, String(UnicodeScalar(Self.recordSeparator)) + metadata, ";"]
+        }
+        // The cursor is a copy endpoint, not the bottom of a full-screen app.
+        var args = capture + ["-S", "-", "-E", "-"]
+        args += boundary("#{alternate_on}:#{history_size}:#{history_limit}")
+        args += capture                         // Live screen, including rows below the cursor
+        args += boundary()
+        args += capture + ["-E", "#{cursor_y}"] // Visible rows through the cursor
+        args += boundary()
+        args += capture + ["-a", "-q"]          // Saved screen, if a full-screen app owns the pane
+        return args
     }
 
     static func remoteCommand(_ arguments: [String]) -> String {

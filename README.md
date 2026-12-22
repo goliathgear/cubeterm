@@ -95,7 +95,11 @@ On a face configured with **Use tmux**, click **History** in the header or press
 2. Click the first character you want. A mint marker shows where the copy will start.
 3. Click **Copy to Prompt** to copy everything from there through the cursor row at the time of the snapshot. For a shorter selection, just drag across the text. Both go straight to the Mac clipboard.
 
-Click **Refresh** for newer output. The snapshot rejoins lines wrapped by tmux and excludes neighboring panes. The server’s tmux `history-limit` determines how far back you can go. CubeTerm shows the newest 8 MB of very large histories.
+Click **Refresh** for newer output. History rejoins wrapped lines and includes the page saved when a fullscreen app started. You can still select text below the cursor, such as a footer, by dragging. **Copy to Prompt** stops on the cursor row.
+
+**Missing Claude Code messages?** [Claude Code’s fullscreen renderer](https://code.claude.com/docs/en/fullscreen#search-and-review-the-conversation) keeps earlier messages inside Claude. At the Claude prompt, press **Control-O**, release it, then press **[** to write the expanded transcript to scrollback. Wait for it to appear and click **Refresh** in History while the transcript is open. Press **Esc** in Claude to return to the prompt. CubeTerm never sends these keys for you.
+
+The History title bar shows the rows retained by tmux and the pane’s `history-limit`. This is separate from CubeTerm’s regular shell scrollback setting. History shows the newest 8 MB and cannot recover rows tmux already discarded.
 
 For remote faces CubeTerm uses a private OpenSSH control socket per connection. Reading history needs a second channel on that connection. If the server restricts channels, the shell stays connected and you can still use **Control-B** then **[** for tmux copy mode. Regular scrolling, tmux key bindings and the **Mouse** setting stay unchanged.
 

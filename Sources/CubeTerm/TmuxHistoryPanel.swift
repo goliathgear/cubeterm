@@ -5,6 +5,8 @@ import AppKit
 final class TmuxHistoryPanel: NSPanel, NSTextViewDelegate {
     private weak var connection: TmuxConnection?
     private var load: Task<Void, Never>?
+    private var utf16AfterPrompt = 0
+    private var promptEnd: Int { max(0, (text.string as NSString).length - utf16AfterPrompt) }
     private let scroll = NSScrollView()
     let text = HistoryTextView()
     private let status = NSTextField(labelWithString: "")
@@ -56,7 +58,11 @@ final class TmuxHistoryPanel: NSPanel, NSTextViewDelegate {
         status.lineBreakMode = .byWordWrapping
         status.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         status.setContentHuggingPriority(.init(1), for: .horizontal)
-        let bar = NSStackView(views: [find, refresh, status, copyButton])
+        let help = NSButton(title: "", target: self, action: #selector(historyHelp))
+        help.bezelStyle = .helpButton
+        help.toolTip = "Missing history in Claude Code or tmux?"
+        help.setAccessibilityLabel("Help with missing scrollback")
+        let bar = NSStackView(views: [find, refresh, status, copyButton, help])
         bar.distribution = .fill
         bar.spacing = 10
         bar.translatesAutoresizingMaskIntoConstraints = false
@@ -68,6 +74,17 @@ final class TmuxHistoryPanel: NSPanel, NSTextViewDelegate {
             bar.centerYAnchor.constraint(equalTo: content.bottomAnchor, constant: -26)
         ])
         center()
+    }
+
+    @objc private func historyHelp() {
+        let alert = NSAlert()
+        alert.messageText = "Missing part of a conversation?"
+        alert.informativeText = """
+        Fullscreen apps can keep older messages outside tmux. In Claude Code, press Control-O, release it, then press [ to write the transcript to scrollback. Leave it open and click Refresh here. Press Esc in Claude when you’re done.
+
+        History reads the active pane in the configured tmux session. The server’s history-limit controls how many older rows it keeps. CubeTerm can’t recover rows that tmux has discarded.
+        """
+        alert.beginSheetModal(for: self)
     }
 
     func show(_ connection: TmuxConnection, title: String) {
@@ -102,7 +119,14 @@ final class TmuxHistoryPanel: NSPanel, NSTextViewDelegate {
             guard !Task.isCancelled, let self else { return }
             self.refresh.isEnabled = true
             if let result {
-                self.subtitle = result.truncated ? "Showing the most recent 8 MB" : ""
+                var details: [String] = []
+                if result.alternateScreen { details.append("Fullscreen · Some history may be in the app") }
+                if let rows = result.historyRows, let limit = result.historyLimit {
+                    details.append("tmux scrollback \(rows.formatted()) of \(limit.formatted()) rows")
+                }
+                if result.truncated { details.append("Showing the most recent 8 MB") }
+                self.subtitle = details.joined(separator: " · ")
+                self.utf16AfterPrompt = result.utf16AfterPrompt
                 self.text.string = result.text
                 let end = NSRange(location: (result.text as NSString).length, length: 0)
                 self.text.setSelectedRange(end)
@@ -119,7 +143,7 @@ final class TmuxHistoryPanel: NSPanel, NSTextViewDelegate {
     private static let hint = "Click a starting point, then Copy to Prompt. Drag to copy a selection."
 
     private func updateButton() {
-        copyButton.isEnabled = refresh.isEnabled && text.selectedRange().location < (text.string as NSString).length
+        copyButton.isEnabled = refresh.isEnabled && text.selectedRange().location < promptEnd
     }
 
     func textViewDidChangeSelection(_ notification: Notification) {
@@ -131,7 +155,7 @@ final class TmuxHistoryPanel: NSPanel, NSTextViewDelegate {
     @objc func copyToPrompt() {
         guard copyButton.isEnabled else { return }
         let start = text.selectedRange().location
-        text.setSelectedRange(NSRange(location: start, length: (text.string as NSString).length - start))
+        text.setSelectedRange(NSRange(location: start, length: promptEnd - start))
         text.copySelection()
         status.stringValue = "Copied through the prompt."
     }

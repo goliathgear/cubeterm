@@ -234,13 +234,65 @@ final class TmuxTests: XCTestCase {
         XCTAssertTrue(panel.text.string.isEmpty)
     }
 
+    func testHistoryReassemblesSavedPageAndShowsContentBelowCursor() async throws {
+        let (commands, command) = try isolatedTmux()
+        let (window, space) = try start(commands, command)
+        defer { window.historyPanel?.close(); space.stop(); window.orderOut(nil) }
+        try await waitFor("tmux ready") { self.text(space.current).contains("[work]") }
+        let shell = space.current
+        // A full-screen UI saves the last page of scrollback, draws a footer
+        // and moves the input cursor back up to the prompt.
+        shell.send(txt: "seq 1 240; printf 'LAUNCH\\033[?1049h\\033[2J\\033[Hconversation\\nask> \\nremaining output\\033[2;6H'; read answer; printf '\\033[?1049l'\r")
+        try await waitFor("alternate screen") { shell.visibleRowsText(2..<3).first == "remaining output" }
+        window.showTmuxHistory(nil)
+        let panel = try XCTUnwrap(window.historyPanel)
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        panel.text.pasteboard = board
+        try await waitFor("screen and scrollback") { panel.text.string.contains("remaining output") }
+        let rows = (1...240).map(String.init).joined(separator: "\n")
+        let throughPrompt = rows + "\nLAUNCH\nconversation\nask> "
+        XCTAssertTrue(panel.text.string.hasSuffix(throughPrompt + "\nremaining output"))
+        XCTAssertTrue(panel.subtitle.contains("Fullscreen"))
+        let start = (panel.text.string as NSString).range(of: "\n1\n")
+        XCTAssertNotEqual(start.location, NSNotFound)
+        guard start.location != NSNotFound else { return }
+        panel.text.setSelectedRange(NSRange(location: start.location + 1, length: 0))
+        panel.copyToPrompt()
+        XCTAssertEqual(board.string(forType: .string), throughPrompt)
+        shell.send(txt: "\r")
+        try await waitFor("normal screen") { self.text(shell).contains("LAUNCH") }
+        panel.reload()
+        try await waitFor("restored history") { !panel.subtitle.contains("Fullscreen") }
+        XCTAssertTrue(panel.text.string.contains(rows + "\nLAUNCH"))
+        XCTAssertFalse(panel.text.string.contains("\nremaining output"))
+    }
+
     func testLargeHistoryKeepsCompleteRecentRowsThroughPrompt() throws {
-        let pipe = Pipe()
-        try pipe.fileHandleForWriting.write(contentsOf: Data("long earlier line\nlast row\nready> \n".utf8))
-        try pipe.fileHandleForWriting.close()
-        let snapshot = try TmuxConnection.Snapshot(reading: pipe.fileHandleForReading, limit: 21)
+        let output = "long earlier line\nlast row\nready> \n\u{1e}0:2:2000\nready> \n\u{1e}\nready> \n\u{1e}\n\n"
+        let snapshot = try snapshot(output, limit: 21)
         XCTAssertTrue(snapshot.truncated)
         XCTAssertEqual(snapshot.text, "last row\nready> ")
+        XCTAssertEqual(snapshot.historyRows, 2)
+        XCTAssertEqual(snapshot.historyLimit, 2000)
+    }
+
+    private func snapshot(_ output: String, limit: Int = 1024) throws -> TmuxConnection.Snapshot {
+        let pipe = Pipe()
+        try pipe.fileHandleForWriting.write(contentsOf: Data(output.utf8))
+        try pipe.fileHandleForWriting.close()
+        return try TmuxConnection.Snapshot(reading: pipe.fileHandleForReading, limit: limit)
+    }
+
+    func testHistoryPreservesRowsBelowCursorWithoutDuplicatingTheFirstScreen() throws {
+        let live = "reply\nask> \n\n🍏 status\n\n"
+        let result = try snapshot("\(live)\u{1e}1:0:2000\n\(live)\u{1e}\nreply\nask> \n\u{1e}\nshell\n\n\n")
+        XCTAssertEqual(result.text, "shell\nreply\nask> \n\n🍏 status")
+        XCTAssertEqual(result.utf16AfterPrompt, "\n\n🍏 status".utf16.count)
+        XCTAssertTrue(result.alternateScreen)
+        XCTAssertFalse(result.truncated)
+        XCTAssertThrowsError(try snapshot("partial capture\u{1e}1:0:2000\n"))
+        XCTAssertThrowsError(try snapshot("one pane\n\u{1e}0:0:2000\nother pane\n\u{1e}\nother pane\n\u{1e}\n\n"))
     }
 
     func testHistoryUsesPrivateSocketPerConnection() throws {
