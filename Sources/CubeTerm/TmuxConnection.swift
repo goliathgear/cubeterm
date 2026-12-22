@@ -33,7 +33,7 @@ final class TmuxConnection: Sendable {
         return ["-o", "ControlMaster=yes", "-o", "ControlPersist=no", "-S", socket] + profile.arguments
     }
 
-    enum CaptureError: Error { case unavailable }
+    enum CaptureError: Error { case unavailable, incompatibleReply }
 
     struct Snapshot {
         let text: String
@@ -42,10 +42,11 @@ final class TmuxConnection: Sendable {
         let historyRows: Int?
         let historyLimit: Int?
         let utf16AfterPrompt: Int
+        let isPlain: Bool
 
         // Bound both memory and TextKit layout work on a high-volume server.
         // Keep the prompt end and tell the reader when older rows were omitted.
-        init(reading handle: FileHandle, limit: Int = 8 * 1024 * 1024) throws {
+        init(reading handle: FileHandle, separator: String?, limit: Int = 8 * 1024 * 1024) throws {
             var data = Data()
             var trimmed = false
             // Allow space for the three screen-sized sections after the history.
@@ -58,28 +59,68 @@ final class TmuxConnection: Sendable {
                     trimmed = true
                 }
             }
-            let parts = data.split(separator: TmuxProfile.recordSeparator, omittingEmptySubsequences: false)
-            guard parts.count == 4, let headerEnd = parts[1].firstIndex(of: 10),
-                  parts[2].first == 10, parts[3].first == 10 else { throw CaptureError.unavailable }
-            let fields = String(decoding: parts[1][..<headerEnd], as: UTF8.self)
+            var history: Data
+            let below: Data
+            isPlain = separator == nil
+            if let separator {
+                let sections = try Self.sections(data, separator: separator)
+                alternateScreen = sections.alternate
+                historyRows = sections.rows
+                historyLimit = sections.limit
+                history = sections.history
+                below = sections.below
+            } else {
+                // A single capture has no cursor metadata. Keep every nonempty
+                // row and make the end of the text the explicit copy endpoint.
+                alternateScreen = false
+                historyRows = nil
+                historyLimit = nil
+                history = data
+                while history.last == 10 { history.removeLast() }
+                below = Data()
+            }
+            truncated = trimmed || history.count > limit
+            var tail = history.suffix(limit)
+            if tail.startIndex > history.startIndex, history[tail.startIndex - 1] != 10,
+               let newline = tail.firstIndex(of: 10) {
+                tail = tail.suffix(from: newline + 1)
+            }
+            text = String(decoding: tail, as: UTF8.self)
+            utf16AfterPrompt = String(decoding: below.suffix(tail.count), as: UTF8.self).utf16.count
+        }
+
+        private static func sections(_ data: Data, separator: String) throws
+            -> (history: Data, below: Data, alternate: Bool, rows: Int?, limit: Int?) {
+            let marker = Data(separator.utf8)
+            var remaining = data
+            func next() throws -> Data {
+                guard let range = remaining.range(of: marker) else { throw CaptureError.incompatibleReply }
+                let part = remaining[..<range.lowerBound]
+                remaining = remaining[range.upperBound...]
+                return part
+            }
+            let full = try next()
+            let page = try next()
+            let cursor = try next()
+            guard let headerEnd = page.firstIndex(of: 10), cursor.first == 10, cursor.last == 10,
+                  remaining.first == 10 else { throw CaptureError.incompatibleReply }
+            let fields = String(decoding: page[..<headerEnd], as: UTF8.self)
                 .split(separator: ":", omittingEmptySubsequences: false)
-            guard fields.count == 3 else { throw CaptureError.unavailable }
-            alternateScreen = fields[0] == "1"
-            historyRows = Int(fields[1])
-            historyLimit = Int(fields[2])
-            let live = parts[1][(headerEnd + 1)...]
+            guard fields.count == 3 else { throw CaptureError.incompatibleReply }
+            let alternate = fields[0] == "1"
+            let live = page[(headerEnd + 1)...]
             // capture-pane adds a newline even when the prompt has none.
-            let prompt = parts[2].dropFirst().dropLast()
-            guard parts[0].suffix(live.count) == live, live.starts(with: prompt) else {
-                throw CaptureError.unavailable
+            let prompt = cursor.dropFirst().dropLast()
+            guard full.suffix(live.count) == live, live.starts(with: prompt) else {
+                throw CaptureError.incompatibleReply
             }
 
             // During alternate-screen use tmux exposes the old scrollback
             // followed by the live screen. The final page of normal output is
             // held separately. Restore it between the two, exactly once.
-            var history = Data(parts[0].dropLast(live.count))
-            if alternateScreen {
-                var saved = parts[3].dropFirst()
+            var history = Data(full.dropLast(live.count))
+            if alternate {
+                var saved = remaining.dropFirst()
                 while saved.last == 10 { saved = saved.dropLast() }
                 if !saved.isEmpty {
                     history.append(saved)
@@ -89,32 +130,35 @@ final class TmuxConnection: Sendable {
             var screen = live
             while screen.count > prompt.count && screen.last == 10 { screen = screen.dropLast() }
             history.append(screen)
-            truncated = trimmed || history.count > limit
-            var tail = history.suffix(limit)
-            if tail.startIndex > history.startIndex, history[tail.startIndex - 1] != 10,
-               let newline = tail.firstIndex(of: 10) {
-                tail = tail.suffix(from: newline + 1)
-            }
-            text = String(decoding: tail, as: UTF8.self)
-            let below = screen.dropFirst(prompt.count).suffix(tail.count)
-            utf16AfterPrompt = String(decoding: below, as: UTF8.self).utf16.count
+            return (history, screen.dropFirst(prompt.count), alternate, Int(fields[1]), Int(fields[2]))
         }
     }
 
-    private func captureArguments() throws -> [String] {
-        guard !profile.destination.isEmpty else { return profile.captureArguments }
+    private func captureArguments(separator: String?) throws -> [String] {
+        let arguments = profile.captureArguments(separator: separator)
+        guard !profile.destination.isEmpty else { return arguments }
         guard let socket else { throw CaptureError.unavailable }
         // Use only this existing connection. If it disappears, OpenSSH would
         // otherwise fall back to making a second connection and logging in.
         return ["-T", "-F", "/dev/null", "-S", socket, "-o", "BatchMode=yes",
                 "-o", "ProxyCommand=/usr/bin/false", "--", profile.destination,
-                TmuxProfile.remoteCommand(profile.captureArguments)]
+                TmuxProfile.remoteCommand(arguments)]
     }
 
     func capture() async throws -> Snapshot {
+        do {
+            return try await capture(separator: "CubeTerm-" + UUID().uuidString)
+        } catch CaptureError.incompatibleReply {
+            // Never present a partial multi-command response as terminal text.
+            // Retry once with just capture-pane on the same session and socket.
+            return try await capture(separator: nil)
+        }
+    }
+
+    private func capture(separator: String?) async throws -> Snapshot {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: executable)
-        process.arguments = try captureArguments()
+        process.arguments = try captureArguments(separator: separator)
         process.currentDirectoryURL = FileManager.default.homeDirectoryForCurrentUser
         var env = ProcessInfo.processInfo.environment
         env.removeValue(forKey: "TMUX")
@@ -135,10 +179,20 @@ final class TmuxConnection: Sendable {
         defer { timeout.cancel() }
         return try await withTaskCancellationHandler {
             defer { if process.isRunning { process.terminate() } }
-            let snapshot = try Snapshot(reading: pipe.fileHandleForReading)
+            let snapshot: Snapshot?
+            do {
+                snapshot = try Snapshot(reading: pipe.fileHandleForReading, separator: separator)
+            } catch CaptureError.incompatibleReply {
+                snapshot = nil
+            }
             process.waitUntilExit()
             try Task.checkCancellation()
-            guard process.terminationStatus == 0 else { throw CaptureError.unavailable }
+            guard process.terminationReason == .exit, process.terminationStatus != 255 else {
+                throw CaptureError.unavailable
+            }
+            guard process.terminationStatus == 0, let snapshot else {
+                throw separator == nil ? CaptureError.unavailable : CaptureError.incompatibleReply
+            }
             return snapshot
         } onCancel: {
             if process.isRunning { process.terminate() }

@@ -10,6 +10,7 @@ final class TmuxHistoryPanel: NSPanel, NSTextViewDelegate {
     private let scroll = NSScrollView()
     let text = HistoryTextView()
     private let status = NSTextField(labelWithString: "")
+    private let emptyMessage = NSTextField(wrappingLabelWithString: "")
     private let refresh = NSButton(title: "Refresh", target: nil, action: #selector(reload))
     private let copyButton = NSButton(title: "Copy to Prompt", target: nil, action: #selector(copyToPrompt))
 
@@ -43,6 +44,11 @@ final class TmuxHistoryPanel: NSPanel, NSTextViewDelegate {
         text.delegate = self
         scroll.documentView = text
         contentView?.addSubview(scroll)
+        emptyMessage.textColor = .secondaryLabelColor
+        emptyMessage.alignment = .center
+        emptyMessage.translatesAutoresizingMaskIntoConstraints = false
+        emptyMessage.isHidden = true
+        contentView?.addSubview(emptyMessage)
 
         let find = NSButton(image: NSImage(systemSymbolName: "magnifyingglass", accessibilityDescription: "Find")!,
                             target: self, action: #selector(showFind))
@@ -69,6 +75,9 @@ final class TmuxHistoryPanel: NSPanel, NSTextViewDelegate {
         let content = contentView!
         content.addSubview(bar)
         NSLayoutConstraint.activate([
+            emptyMessage.centerXAnchor.constraint(equalTo: scroll.centerXAnchor),
+            emptyMessage.centerYAnchor.constraint(equalTo: scroll.centerYAnchor),
+            emptyMessage.widthAnchor.constraint(equalToConstant: 380),
             bar.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 12),
             bar.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -12),
             bar.centerYAnchor.constraint(equalTo: content.bottomAnchor, constant: -26)
@@ -92,6 +101,7 @@ final class TmuxHistoryPanel: NSPanel, NSTextViewDelegate {
         self.title = "tmux History — \(title)"
         subtitle = ""
         text.string = ""
+        emptyMessage.isHidden = true
         makeKeyAndOrderFront(nil)
         makeFirstResponder(text)
         reload()
@@ -102,6 +112,7 @@ final class TmuxHistoryPanel: NSPanel, NSTextViewDelegate {
         load = nil
         connection = nil
         text.string = ""
+        emptyMessage.isHidden = true
         super.close()
     }
 
@@ -114,33 +125,53 @@ final class TmuxHistoryPanel: NSPanel, NSTextViewDelegate {
         refresh.isEnabled = false
         copyButton.isEnabled = false
         status.stringValue = "Reading pane history…"
+        if text.string.isEmpty {
+            emptyMessage.stringValue = status.stringValue
+            emptyMessage.isHidden = false
+        }
         load = Task { [weak self] in
             let result = try? await connection.capture()
             guard !Task.isCancelled, let self else { return }
             self.refresh.isEnabled = true
             if let result {
                 var details: [String] = []
-                if result.alternateScreen { details.append("Fullscreen · Some history may be in the app") }
-                if let rows = result.historyRows, let limit = result.historyLimit {
+                if result.alternateScreen { details.append("Fullscreen") }
+                if result.isPlain {
+                    details.append("Basic capture · Cursor position unavailable")
+                } else if result.historyRows == 0 && !result.alternateScreen {
+                    details.append("Current screen · tmux has no older rows for this pane")
+                } else if let rows = result.historyRows, let limit = result.historyLimit {
                     details.append("tmux scrollback \(rows.formatted()) of \(limit.formatted()) rows")
                 }
                 if result.truncated { details.append("Showing the most recent 8 MB") }
                 self.subtitle = details.joined(separator: " · ")
+                self.copyButton.title = result.isPlain ? "Copy to End" : "Copy to Prompt"
+                self.copyButton.toolTip = result.isPlain ? "Copy from the selection to the end of the captured text"
+                    : "Copy from the start of the selection through the prompt"
                 self.utf16AfterPrompt = result.utf16AfterPrompt
-                self.text.string = result.text
-                let end = NSRange(location: (result.text as NSString).length, length: 0)
+                let blank = result.text.allSatisfy(\.isWhitespace)
+                self.emptyMessage.stringValue = "tmux returned an empty pane. Run a command in this pane, then click Refresh."
+                self.emptyMessage.isHidden = !blank
+                self.text.string = blank ? "" : result.text
+                let end = NSRange(location: (self.text.string as NSString).length, length: 0)
                 self.text.setSelectedRange(end)
                 self.text.scrollRangeToVisible(end)
-                self.status.stringValue = result.text.isEmpty ? "The pane is empty." : Self.hint
+                self.status.stringValue = blank ? "No text to copy." : self.hint
                 self.makeFirstResponder(self.text)
             } else {
-                self.status.stringValue = "Couldn’t read the pane. Check the connection and try Refresh."
+                if self.text.string.isEmpty {
+                    self.emptyMessage.stringValue = "Couldn’t read the tmux pane. Check the session and connection, then click Refresh."
+                    self.emptyMessage.isHidden = false
+                    self.status.stringValue = "History unavailable."
+                } else {
+                    self.status.stringValue = "Refresh failed. Showing the previous snapshot."
+                }
             }
             self.updateButton()
         }
     }
 
-    private static let hint = "Click a starting point, then Copy to Prompt. Drag to copy a selection."
+    private var hint: String { "Click a starting point, then \(copyButton.title). Drag to copy a selection." }
 
     private func updateButton() {
         copyButton.isEnabled = refresh.isEnabled && text.selectedRange().location < promptEnd
@@ -149,7 +180,7 @@ final class TmuxHistoryPanel: NSPanel, NSTextViewDelegate {
     func textViewDidChangeSelection(_ notification: Notification) {
         text.needsDisplay = true
         updateButton()
-        if !text.string.isEmpty && refresh.isEnabled { status.stringValue = Self.hint }
+        if !text.string.isEmpty && refresh.isEnabled { status.stringValue = hint }
     }
 
     @objc func copyToPrompt() {
@@ -157,7 +188,7 @@ final class TmuxHistoryPanel: NSPanel, NSTextViewDelegate {
         let start = text.selectedRange().location
         text.setSelectedRange(NSRange(location: start, length: promptEnd - start))
         text.copySelection()
-        status.stringValue = "Copied through the prompt."
+        status.stringValue = "Copied to the clipboard."
     }
 
     @objc private func showFind() {

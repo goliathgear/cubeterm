@@ -182,6 +182,9 @@ final class TmuxTests: XCTestCase {
             *) exit 1 ;;
         esac
         [ "$1" = -t ] && [ "$2" = -- ] && [ "$3" = ops@lab.invalid ] || exit 1
+        # tmux 3.4 escapes control characters in display-message. Require a
+        # printable wire format even when running the tests on a newer Mac.
+        case "$4" in *[[:cntrl:]]*) exit 1 ;; esac
         PATH=\(root.path):$PATH exec /bin/sh -c "$4"
         """.write(to: ssh, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: ssh.path)
@@ -201,6 +204,12 @@ final class TmuxTests: XCTestCase {
         let shell = space.current
         try await waitFor("remote tmux") { self.text(shell).contains("[other]") }
         let pid = shell.process.shellPid
+        shell.send(txt: "echo FRESH-$((6*7))\r")
+        try await waitFor("first screen") { self.text(shell).contains("FRESH-42") }
+        let fresh = try await XCTUnwrap(shell.tmuxConnection).capture()
+        XCTAssertFalse(fresh.isPlain)
+        XCTAssertEqual(fresh.historyRows, 0)
+        XCTAssertTrue(fresh.text.contains("FRESH-42"))
         shell.send(txt: "PS1='READY> '; seq 1 240; printf '%0200d\\n' 123\r")
         try await waitFor("output past a screen") { self.text(shell).contains("00000123") }
         XCTAssertFalse(text(shell).contains("\n42\n"))
@@ -269,7 +278,7 @@ final class TmuxTests: XCTestCase {
     }
 
     func testLargeHistoryKeepsCompleteRecentRowsThroughPrompt() throws {
-        let output = "long earlier line\nlast row\nready> \n\u{1e}0:2:2000\nready> \n\u{1e}\nready> \n\u{1e}\n\n"
+        let output = "long earlier line\nlast row\nready> \nCubeTerm-test0:2:2000\nready> \nCubeTerm-test\nready> \nCubeTerm-test\n\n"
         let snapshot = try snapshot(output, limit: 21)
         XCTAssertTrue(snapshot.truncated)
         XCTAssertEqual(snapshot.text, "last row\nready> ")
@@ -281,18 +290,54 @@ final class TmuxTests: XCTestCase {
         let pipe = Pipe()
         try pipe.fileHandleForWriting.write(contentsOf: Data(output.utf8))
         try pipe.fileHandleForWriting.close()
-        return try TmuxConnection.Snapshot(reading: pipe.fileHandleForReading, limit: limit)
+        return try TmuxConnection.Snapshot(reading: pipe.fileHandleForReading, separator: "CubeTerm-test", limit: limit)
     }
 
     func testHistoryPreservesRowsBelowCursorWithoutDuplicatingTheFirstScreen() throws {
         let live = "reply\nask> \n\n🍏 status\n\n"
-        let result = try snapshot("\(live)\u{1e}1:0:2000\n\(live)\u{1e}\nreply\nask> \n\u{1e}\nshell\n\n\n")
+        let result = try snapshot("\(live)CubeTerm-test1:0:2000\n\(live)CubeTerm-test\nreply\nask> \nCubeTerm-test\nshell\n\n\n")
         XCTAssertEqual(result.text, "shell\nreply\nask> \n\n🍏 status")
         XCTAssertEqual(result.utf16AfterPrompt, "\n\n🍏 status".utf16.count)
         XCTAssertTrue(result.alternateScreen)
         XCTAssertFalse(result.truncated)
-        XCTAssertThrowsError(try snapshot("partial capture\u{1e}1:0:2000\n"))
-        XCTAssertThrowsError(try snapshot("one pane\n\u{1e}0:0:2000\nother pane\n\u{1e}\nother pane\n\u{1e}\n\n"))
+        XCTAssertThrowsError(try snapshot("partial captureCubeTerm-test1:0:2000\n"))
+        XCTAssertThrowsError(try snapshot("one pane\nCubeTerm-test0:0:2000\nother pane\nCubeTerm-test\nother pane\nCubeTerm-test\n\n"))
+    }
+
+    func testIncompatibleHistoryRetriesOnlyPlainCaptureOnTheSameSSHFace() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let ssh = root.appendingPathComponent("ssh")
+        let profile = try XCTUnwrap(TmuxProfile(face: .right, name: "other", destination: "ops@lab.invalid", mouse: false))
+        let connection = TmuxConnection(profile: profile, executable: ssh.path)
+        let socket = try XCTUnwrap(connection.socket)
+        try """
+        #!/bin/sh
+        [ "$4" = -S ] && [ "$5" = "\(socket)" ] && [ "$9" = ProxyCommand=/usr/bin/false ] || exit 255
+        shift 9
+        [ "$1" = -- ] && [ "$2" = ops@lab.invalid ] || exit 255
+        case "$3" in
+          *display-message*) printf '%s\\n' 'partial' '\\0360:0:100000' 'partial' ;;
+          "'tmux' 'capture-pane' '-p' '-J' '-t' '=other:' '-S' '-' '-E' '-'") printf 'earlier\\nready> \\n\\n\\n' ;;
+          *) exit 1 ;;
+        esac
+        """.write(to: ssh, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: ssh.path)
+        let result = try await connection.capture()
+        XCTAssertTrue(result.isPlain)
+        XCTAssertNil(result.historyRows)
+        XCTAssertEqual(result.text, "earlier\nready> ")
+        let panel = TmuxHistoryPanel()
+        let board = NSPasteboard.withUniqueName()
+        defer { panel.close(); board.releaseGlobally() }
+        panel.text.pasteboard = board
+        panel.show(connection, title: "Test")
+        try await waitFor("basic preview") { panel.text.string == result.text }
+        XCTAssertTrue(panel.subtitle.contains("Basic capture"))
+        panel.text.setSelectedRange(NSRange(location: 2, length: 0))
+        panel.copyToPrompt()
+        XCTAssertEqual(board.string(forType: .string), "rlier\nready> ")
     }
 
     func testHistoryUsesPrivateSocketPerConnection() throws {

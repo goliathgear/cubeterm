@@ -60,19 +60,18 @@ struct TmuxProfile: Equatable {
         return ["-t", "--", destination, Self.remoteCommand(args)]
     }
 
-    // One tmux command list keeps all captures on the same active pane. The
-    // record separator is a control character, never a printable pane cell.
-    static let recordSeparator: UInt8 = 0x1e
-
-    var captureArguments: [String] {
+    func captureArguments(separator: String?) -> [String] {
         // Exact match so a missing "work" never reads "work-prod".
         let target = "=\(name):"
         let capture = ["capture-pane", "-p", "-J", "-t", target]
+        var args = capture + ["-S", "-", "-E", "-"]
+        guard let separator else { return args }
+        // tmux 3.4 escapes control characters in display-message. Use a
+        // printable, per-request marker between sections of this one reply.
         func boundary(_ metadata: String = "") -> [String] {
-            [";", "display-message", "-p", "-t", target, String(UnicodeScalar(Self.recordSeparator)) + metadata, ";"]
+            [";", "display-message", "-p", "-t", target, separator + metadata, ";"]
         }
         // The cursor is a copy endpoint, not the bottom of a full-screen app.
-        var args = capture + ["-S", "-", "-E", "-"]
         args += boundary("#{alternate_on}:#{history_size}:#{history_limit}")
         args += capture                         // Live screen, including rows below the cursor
         args += boundary()
